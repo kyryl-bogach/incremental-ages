@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { perSecond, seconds } from '../src/clock.ts';
 import { BAR, parseBar, PHRASES } from '../src/music.ts';
 import {
-  AGES, baseMods, BOSS_CALLS, CARAVAN, CASTLE_AGE, CASTLE_HIT, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, MAP, STAGES, STORM, TC, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES, WONDER, WONDER_AT,
+  AGES, baseMods, BOSS_CALLS, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, MAP, STAGES, STORM, TC, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES, WONDER, WONDER_AT,
   type EnemyKind,
 } from '../src/sim/data.ts';
 import { Game, PLACES, STEP, type Enemy } from '../src/sim/game.ts';
 import { FEATS } from '../src/sim/feats.ts';
-import { awayRate, bank, buy, canStartEra, claimFeats, collectAway, eraCrowns, firstConquest, isOpen, isUnlocked, modsFor, newMeta, parseMeta, startEra } from '../src/sim/meta.ts';
+import { awayRate, bank, bankOld, buy, canStartEra, claimFeats, collectAway, eraCrowns, firstConquest, isOpen, isUnlocked, modsFor, newMeta, parseMeta, startEra } from '../src/sim/meta.ts';
 
 const NO_RECORDS = { bestWave: 0, bestAge: 0 };
 const SITES = LANDS[0].sites;
@@ -462,6 +462,10 @@ test('the lands pay Legacy for the time away, with a limit, and never twice', ()
   collectAway(meta, 1001 + 2 * hour);
   assert.equal(meta.seen, 1000 + 2 * hour);
   assert.equal(collectAway(meta, 1000 + 500 * hour), 10 * rate);
+  // Many short visits pay the same as a long one.
+  let paid = 0;
+  for (let at = meta.seen, i = 1; i <= 12; i++) paid += collectAway(meta, at + i * hour / 4);
+  assert.equal(paid, 3 * rate);
   assert.equal(collectAway(meta, 5), 0, 'a clock that goes back');
   assert.equal(meta.seen, 5);
 });
@@ -474,6 +478,46 @@ test('no single hit takes more than a small part of the castle', () => {
   invade(g, 'ram', TC.x + 40, TC.y);
   run(g, 0.1);
   assert.ok(Math.abs(g.tc.hp / g.tc.maxHp - (1 - CASTLE_HIT)) < 1e-9);
+});
+
+test('a crowd of enemies cannot take the castle in a moment', () => {
+  const g = newGame({ startVillagers: 0, enemyDamage: 1e6, towerDamage: 0 });
+  g.next.eta = 1e9;
+  for (let i = 0; i < 30; i++) invade(g, 'raider', TC.x + 40, TC.y).timer = i / 30;
+  run(g, 2);
+  assert.ok(Math.abs(g.tc.hp / g.tc.maxHp - (1 - CASTLE_HIT - 2 * CASTLE_LOSS)) < 0.05, `${g.tc.hp / g.tc.maxHp}`);
+});
+
+test('a stage of the Wonder pays Legacy when it stands', () => {
+  const g = lateGame(), { legacy } = g;
+  g.buildWonder();
+  assert.equal(g.legacy, legacy);
+  g.enemies = [];
+  run(g, WONDER.time + 0.1);
+  assert.equal(g.legacy, legacy + STAGES[0].legacy);
+});
+
+test('an age pays more Legacy in a later era', () => {
+  const age = (era: number) => { const g = new Game(modsFor({ ...newMeta(), era }), NO_RECORDS, 1); rich(g); g.stock.food = g.stock.gold = 1e12; g.ageUp(); g.chooseLandmark(0); return g.legacy; };
+  assert.equal(age(0), AGES[0].bonus);
+  assert.equal(age(6), Math.round(AGES[0].bonus * ERA.legacy ** 6));
+});
+
+test('a reroll with no other decree changes nothing', () => {
+  const g = lateGame(), three = ['drill', 'mail', 'harvest'];
+  for (const d of DECREES) if (!three.includes(d.id)) g.decrees[d.id] = d.max;
+  g.offer = three;
+  const { rerolls } = g.mods;
+  assert.equal(g.reroll(), false);
+  assert.deepEqual([g.offer, g.mods.rerolls], [three, rerolls]);
+});
+
+test('an open run of an older version pays its Legacy', () => {
+  const meta = newMeta();
+  assert.equal(bankOld(meta, 'old', JSON.stringify({ v: 1, run: { legacy: 123, cleared: 14, age: 3, time: 5 } })), true);
+  assert.deepEqual([meta.legacy, meta.runs, meta.best[0], meta.bestAge, meta.lastRun], [123, 1, 14, 3, 'old']);
+  for (const bad of ['', '{"v":1}', '{"v":1,"run":{"legacy":"x","cleared":1,"age":1}}', newGame().save()]) assert.equal(bankOld(meta, 'bad', bad), false);
+  assert.equal(meta.legacy, 123);
 });
 
 test('each age makes the castle stronger', () => {

@@ -14,7 +14,7 @@ import { cursor } from './render/sprites.ts';
 import { AGES, BOSS_NAME, DECREES, STAGES, TROOP_KINDS } from './sim/data.ts';
 import type { Feat } from './sim/feats.ts';
 import { Game, STEP, type GameEvent, type March, type Point } from './sim/game.ts';
-import { bank, claimFeats, collectAway, firstConquest, isOpen, levelOf, modsFor, newMeta, parseMeta, startEra, type Meta, type Purse } from './sim/meta.ts';
+import { bank, bankOld, canStartEra, claimFeats, collectAway, firstConquest, isOpen, levelOf, modsFor, newMeta, parseMeta, startEra, type Meta, type Purse } from './sim/meta.ts';
 import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
 import { fillScreen, isFull, toggleFull } from './ui/fullscreen.ts';
@@ -48,7 +48,22 @@ function load(): Meta {
 const meta = load();
 /** Another tab plays now, and this one must not write over its progress. */
 let stale = false;
-const save = () => { if (!stale) write(SAVE, JSON.stringify(meta)); };
+const save = (): boolean => !stale && write(SAVE, JSON.stringify(meta));
+// The browser tells only the other tabs about a change. A tab that still loads has to listen too.
+let ready = false;
+window.addEventListener('storage', (e) => {
+  if (stale || (e.key !== SAVE && e.key !== RUN)) return;
+  stale = true;
+  if (ready) leave();
+});
+/** Closes this tab for the game, because another one plays. */
+function leave(): void {
+  mode = 'menu';
+  document.body.classList.remove('playing');
+  void keepAwake(false);
+  hideScreen();
+  showElsewhere();
+}
 
 /** A run with its real time. The name tells if it already paid. */
 interface Open { id: string; game: Game; elapsed: number }
@@ -57,7 +72,10 @@ interface Open { id: string; game: Game; elapsed: number }
 function loadRun(): Open | null {
   try {
     const { id, run, elapsed } = JSON.parse(read(RUN) ?? 'null') as { id: string; run: string; elapsed: number };
-    const game = id && id !== meta.lastRun ? Game.load(run) : null;
+    if (!id || id === meta.lastRun) return null;
+    const game = Game.load(run);
+    // An older version wrote this run. Nobody can play it on, but its Legacy counts.
+    if (!game && bankOld(meta, id, run) && save()) remove(RUN);
     return game && { id, game, elapsed: Number.isFinite(elapsed) ? elapsed : 0 };
   } catch {
     return null;
@@ -158,6 +176,8 @@ const act = (run: (g: Game) => boolean): void => {
 
 const hud = new Hud({
   act,
+  // The helpers are in the pause menu of a phone.
+  helper: (id) => { if (mode === 'run' || mode === 'paused') { game[id] = !game[id]; playClick(true); } },
   pause: () => pause(),
   mute: () => toggleMute(),
   music: () => toggleMusic(),
@@ -220,9 +240,10 @@ function start(): void {
   if (waiting) settle(waiting);
   if (!isOpen(meta, meta.land)) meta.land = 0;
   const { land } = meta, army = marching?.land === land ? marching.march : undefined;
-  if (army) keepMarch(null);
   save();
   play({ id: `${Date.now()}-${Math.random()}`, game: newGame(land, army), elapsed: 0 });
+  // The run has the army now. If the browser refused to keep the run, the army still waits.
+  if (army && saveRun()) keepMarch(null);
 }
 
 function play(run: Open): void {
@@ -253,10 +274,10 @@ function play(run: Open): void {
 }
 
 /** A phone can close a hidden page without a warning, so the run is always on the disk. */
-function saveRun(): void {
-  if (stale || (mode !== 'run' && mode !== 'paused') || game.over) return;
+function saveRun(): boolean {
+  if (stale || (mode !== 'run' && mode !== 'paused') || game.over) return false;
   saveIn = 10;
-  write(RUN, JSON.stringify({ id: runId, run: game.save(), elapsed }));
+  return write(RUN, JSON.stringify({ id: runId, run: game.save(), elapsed }));
 }
 
 function pause(): void {
@@ -297,17 +318,18 @@ function checkFeats(): Feat[] {
 /** Pays a run that ends. It happens at once, because a phone can close the page during the last animation. */
 function settle(run: Open): Outcome {
   const { land } = run.game, previousBest = meta.best[land];
+  // The lands pay until now at the old rate. A new land counts from this moment.
+  collectAway(meta, Date.now());
   const conquered = bank(meta, run.game), done = claimFeats(meta, run.game);
   meta.lastRun = run.id;
-  if (conquered) meta.seen ||= Date.now();
-  // The army goes on to the next land, and the player can spend the Legacy first.
-  if (run.game.over === 'victory' && isOpen(meta, land + 1)) {
+  // The army goes on to the next land, and the player can spend the Legacy first. An old victory never replaces an army that waits further on.
+  const marches = run.game.over === 'victory' && isOpen(meta, land + 1) && (conquered || !marching);
+  if (marches) {
     meta.land = land + 1;
     keepMarch({ land: land + 1, march: run.game.marchAway() });
   }
-  save();
-  if (!stale) remove(RUN);
-  return { previousBest, elapsed: run.elapsed, feats: done, conquered, bonus: conquered ? firstConquest(run.game) : 0 };
+  if (save()) remove(RUN);
+  return { army: marches ? marching!.march.troops.length : null, previousBest, elapsed: run.elapsed, feats: done, conquered, bonus: conquered ? firstConquest(run.game) : 0 };
 }
 
 function end(): void {
@@ -361,7 +383,11 @@ function openEra(): void {
   showEra(meta, {
     back: openCampaign,
     start: () => {
-      if (!startEra(meta)) return;
+      if (!canStartEra(meta)) return;
+      // An open run belongs to the old world.
+      if (waiting) settle(waiting);
+      waiting = null;
+      startEra(meta);
       keepMarch(null);
       save();
       playEra();
@@ -564,16 +590,6 @@ document.addEventListener('visibilitychange', () => {
   else { app.resize(); app.start(); }
 });
 window.addEventListener('pagehide', saveRun);
-// The browser tells only the other tabs about a change.
-window.addEventListener('storage', (e) => {
-  if (stale || (e.key !== SAVE && e.key !== RUN)) return;
-  stale = true;
-  mode = 'menu';
-  document.body.classList.remove('playing');
-  void keepAwake(false);
-  hideScreen();
-  showElsewhere();
-});
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 function orderHint(): string | null {
@@ -645,8 +661,10 @@ document.addEventListener('fullscreenchange', () => hud.setFull(isFull()));
 // The town of the open run is the backdrop of the title.
 game = waiting?.game ?? newGame(isOpen(meta, meta.land) ? meta.land : 0);
 hud.setLand(game);
-if (meta.seen > 0) save();
-openTitle();
+if (away > 0) save();
+ready = true;
+if (stale) leave();
+else openTitle();
 if (import.meta.env.PROD) void keepOffline();
 
 // For automatic checks in development. The build removes it.

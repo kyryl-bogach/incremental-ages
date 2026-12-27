@@ -15,7 +15,8 @@ export function read(key: string): string | null {
   }
 }
 
-export function write(key: string, value: string): void {
+/** Returns false when the browser refuses. The caller then keeps what the new value replaces. */
+export function write(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
     memory.delete(key);
@@ -24,6 +25,7 @@ export function write(key: string, value: string): void {
     works = false;
     memory.set(key, value);
   }
+  return works;
 }
 
 export function remove(key: string): void {

@@ -1,5 +1,5 @@
 import {
-  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BOSS_CALLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, MAP, RAID_LEGACY, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
+  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BOSS_CALLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, MAP, RAID_LEGACY, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
   type Cost, type Decree, type EnemyKind, type FighterKind, type Gift, type LandDef, type Mods, type Resource, type SiteDef, type TroopKind, type WaveKind,
 } from './data.ts';
 import { random, RNG_STEP } from './rng.ts';
@@ -41,7 +41,7 @@ export type GameEvent =
   /** A caravan with goods arrives at the castle. */
   | { type: 'caravan'; goods: Record<Resource, number> }
   /** `start`: the player paid the stage. `done`: it stands and gives its power. */
-  | { type: 'wonder'; stage: number; what: 'start' | 'done' }
+  | { type: 'wonder'; stage: number; what: 'start' | 'done'; legacy: number }
   /** The horde answers to the Wonder with an extra raid. */
   | { type: 'answer' }
   | { type: 'boss' | 'bossCalls' | 'bossRises'; x: number; y: number; who: EnemyKind }
@@ -108,7 +108,7 @@ const COVER = 150;
 const BANNER_HOME: Point[] = [[0, 85], [-75, 80], [75, 80], [0, -120]].map(([x, y]) => ({ x: TC.x + x, y: TC.y + y }));
 
 /** The build that wrote a saved run. A change in the shape of Game needs a new number. */
-const SAVED_RUN = 2;
+export const SAVED_RUN = 2;
 
 /** True when the saved value has all the fields of the sample, with numbers where the sample has numbers. */
 function sameShape(sample: unknown, saved: unknown): boolean {
@@ -181,6 +181,8 @@ export class Game {
   private caravanIn = CARAVAN.every;
   private stormIn = STORM.every;
   private boltIn = 0;
+  /** The part of the castle that the enemies can take now. */
+  private breach = CASTLE_HIT;
   private kingAt: Point = { x: TC.x, y: TC.y + 70 };
   private waveLeft: Record<number, number> = {};
 
@@ -324,7 +326,7 @@ export class Game {
   buildWonder(): boolean {
     if (this.stopped || !this.pay(this.wonderCost)) return false;
     this.wonder.left = WONDER.time;
-    this.events.push({ type: 'wonder', stage: this.wonder.stage + 1, what: 'start' });
+    this.events.push({ type: 'wonder', stage: this.wonder.stage + 1, what: 'start', legacy: 0 });
     if (this.wonder.stage < STAGES.length - 1) this.answer();
     return true;
   }
@@ -350,7 +352,7 @@ export class Game {
     this.balanceSquads();
     if (this.age > this.records.bestAge) {
       this.records.bestAge = this.age;
-      this.legacy += age.bonus;
+      this.legacy += Math.round(age.bonus * this.mods.legacy);
     }
     this.events.push({ type: 'age' });
     this.offerDecrees();
@@ -372,8 +374,11 @@ export class Game {
   /** Changes the three decrees of the offer for other ones. */
   reroll(): boolean {
     if (!this.offer || this.mods.rerolls < 1) return false;
+    const offer = this.drawDecrees(this.offer);
+    // Late in a campaign there can be no other decree.
+    if (offer.length === 0) return false;
     this.mods.rerolls--;
-    this.offer = this.drawDecrees(this.offer);
+    this.offer = offer;
     return true;
   }
 
@@ -621,8 +626,10 @@ export class Game {
     const w = this.wonder;
     if (w.left > 0 && (w.left = remaining(w.left, dt)) === 0) {
       this.change(STAGES[w.stage].apply);
+      const legacy = Math.round(STAGES[w.stage].legacy * this.mods.legacy);
+      this.legacy += legacy;
       w.stage++;
-      this.events.push({ type: 'wonder', stage: w.stage, what: 'done' });
+      this.events.push({ type: 'wonder', stage: w.stage, what: 'done', legacy });
       if (w.stage === STAGES.length) this.callBoss();
     }
     if (this.mods.tcRegen > 0) this.tc.hp = Math.min(this.tc.maxHp, this.tc.hp + this.tc.maxHp * this.mods.tcRegen * dt);
@@ -841,6 +848,7 @@ export class Game {
   }
 
   private stepBuildings(dt: number): void {
+    this.breach = Math.min(CASTLE_HIT, this.breach + CASTLE_LOSS * dt);
     this.tc.timer -= dt;
     if (this.tc.timer <= 0) {
       const range = this.mods.keep ? TC.range * 1.3 : TC.range;
@@ -956,7 +964,9 @@ export class Game {
       return;
     }
     if (attack(TC, def.range + 26)) {
-      this.tc.hp -= Math.min(e.damage, this.tc.maxHp * CASTLE_HIT);
+      const part = Math.min(e.damage / this.tc.maxHp, this.breach);
+      this.breach -= part;
+      this.tc.hp -= part * this.tc.maxHp;
       this.tcHits++;
       this.events.push({ type: 'tcHit' });
     }

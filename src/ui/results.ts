@@ -5,14 +5,14 @@ import { icon } from '../render/sprites.ts';
 import { BOSS_NAME, ENEMY, LANDS, RESOURCES, STAGES, TC, TREE, TROOP_KINDS, TROOPS, type TroopKind } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
-import { canBuy, canStartEra, isOpen, isUnlocked, nextCost, type Meta } from '../sim/meta.ts';
+import { canBuy, canStartEra, isUnlocked, nextCost, type Meta } from '../sim/meta.ts';
 import { emblem, fit, picture } from './art.ts';
 import { $, capital, format, touch } from './dom.ts';
 import { nextPart, pathOf, stepsDone } from './path.ts';
 import { legacyCost, on, show, tributeHtml } from './screen.ts';
 
 /** What the run left behind. `feats` are the ones that it completed. `bonus` is what the first conquest pays over the Legacy of the run. */
-export interface Outcome { previousBest: number; elapsed: number; feats: Feat[]; conquered: boolean; bonus: number }
+export interface Outcome { previousBest: number; elapsed: number; feats: Feat[]; conquered: boolean; bonus: number; /** The troops that go on to the next land, or null. */ army: number | null }
 export interface ResultActions { play: () => void; tree: () => void; campaign: () => void; era: () => void; feats: () => void }
 
 /** The nearest upgrade that the player cannot pay yet. */
@@ -62,7 +62,7 @@ const confetti = () => `<div class="confetti">${Array.from({ length: 34 }, (_, i
 
 export function showResults(g: Game, meta: Meta, outcome: Outcome, go: ResultActions): void {
   const { elapsed, feats, previousBest, bonus, conquered } = outcome, won = g.over === 'victory', { name } = g.place;
-  const next = LANDS[g.land + 1], marches = won && next !== undefined && isOpen(meta, g.land + 1), era = won && !next && canStartEra(meta);
+  const next = LANDS[g.land + 1], marches = outcome.army !== null && next !== undefined, era = won && !next && canStartEra(meta);
   const canSpend = TREE.some((n) => canBuy(meta, n)), record = g.cleared > previousBest, travels = meta.conquered > 0 || meta.era > 0;
   const time = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`;
   const stat = (label: string, value: string | number, note = '') => `<div><dt>${label}</dt><dd>${value}${note ? ` <em>${note}</em>` : ''}</dd></div>`;
@@ -74,7 +74,6 @@ export function showResults(g: Game, meta: Meta, outcome: Outcome, go: ResultAct
     : `<h2>${g.tc.hp > 0 ? t('Retirada', 'Withdrawal') : t('El pueblo ha caído', 'The village fell')}</h2><p class="lesson">${lesson(g)}</p>
       <ol class="steps">${path.map((s, i) => `<li class="${i < done ? 'past' : i === done ? 'now' : ''}" style="--i:${i}">${fit(s.icon, touch ? 26 : 36)}</li>`).join('')}</ol>
       ${goal ? `<p class="goal"><b>${t('Próxima meta', 'Next goal')}</b>${g.final ? t(`Vencer a tu rival`, 'Defeat your rival') : goal.name}</p>` : ''}`;
-  const army = marches ? g.marchAway() : null;
   const el = show(`
     ${won ? confetti() : ''}
     <div class="sheet result${won ? ' won' : ''}">${head}
@@ -84,7 +83,7 @@ export function showResults(g: Game, meta: Meta, outcome: Outcome, go: ResultAct
       ${feats.length ? `<div class="news">${feats.map((f) => `<p>${picture(f.icon, 2)}${f.name}<span class="cost">${icon('legacy', 2)}+${format(f.reward)}</span></p>`).join('')}</div>` : ''}
       ${canSpend ? '' : `<p>${nearMiss(meta)}</p>`}
       <div class="buttons">
-        ${marches ? `<button class="btn big primary march" data-go="play" data-first>${fit(`land-${next.id}`, touch ? 42 : 84)}<span>${t(`Marchar a ${next.name}`, `March to ${next.name}`)}<small>${t(`Contigo van ${army!.troops.length} tropas y tus decretos`, `${army!.troops.length} troops and your decrees go with you`)}</small></span></button>`
+        ${marches ? `<button class="btn big primary march" data-go="play" data-first>${fit(`land-${next.id}`, touch ? 42 : 84)}<span>${t(`Marchar a ${next.name}`, `March to ${next.name}`)}<small>${t(`Contigo van ${outcome.army} tropas y tus decretos`, `${outcome.army} troops and your decrees go with you`)}</small></span></button>`
           : era ? `<button class="btn big primary march glow" data-go="era" data-first>${icon('era', touch ? 2 : 3)}<span>${t('Empezar una Nueva Era', 'Start a New Era')}<small>${t('Has conquistado el mundo entero', 'You conquered the whole world')}</small></span></button>` : ''}
         <button class="btn big ${style('tree')} data-go="tree">${t('Gastar Legado', 'Spend Legacy')}${legacyCost(meta.legacy)}</button>
         ${marches ? '' : `<button class="btn big ${style('play')} data-go="play">${t('Otra vez', 'Play again')}</button>`}

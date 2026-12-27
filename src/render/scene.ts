@@ -304,6 +304,7 @@ export class Scene {
           this.ripple(WONDER_AT, GOLD, 190);
           this.flashWith(0xffe6a3, 0.46);
           this.shake = 15;
+          if (e.legacy > 0) this.float(TC, t(`+${e.legacy} Legado`, `+${e.legacy} Legacy`), GOLD, 48, 1.9, 130);
         }
         break;
       case 'caravan': this.caravan = { goods: e.goods, t: 0 }; break;

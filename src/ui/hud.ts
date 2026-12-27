@@ -113,6 +113,7 @@ const HELPERS = [
 
 export interface HudHandlers {
   act: (run: (g: Game) => boolean) => void;
+  helper: (id: 'autoTrain' | 'autoForge' | 'autoArmy') => void;
   pause: () => void;
   mute: () => void;
   music: () => void;
@@ -177,7 +178,7 @@ export class Hud {
       <div class="chip storm" hidden>${icon('storm', 2)}<b></b></div>`;
     for (const h of HELPERS) {
       const b = $(`[data-helper=${h.id}]`);
-      b.addEventListener('click', () => on.act((it) => { it[h.id] = !it[h.id]; return true; }));
+      b.addEventListener('click', () => on.helper(h.id));
       setTip(b, () => `<b>${h.name}</b>${h.tip} ${g()[h.id] ? t('Ahora trabaja.', 'It works now.') : t('Ahora está parado.', 'It is off now.')}`);
     }
     setTip($('.king'), () => t(`<b>El Rey</b>Va al lugar de tu última Arenga y golpea a todos los de alrededor. Si cae, vuelve en ${decimal(seconds(KING.away))} s.`, `<b>The King</b>He goes to the place of your last Rally and hits everyone around him. If he falls, he returns in ${decimal(seconds(KING.away))} s.`));

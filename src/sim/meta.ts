@@ -1,6 +1,6 @@
 import { AWAY, baseMods, CARAVAN, CIVS, CONQUEST, CROWNS, ERA, LANDS, RESOURCES, TREE, type Mods, type TreeNode } from './data.ts';
 import { FEATS, type Feat } from './feats.ts';
-import type { Game } from './game.ts';
+import { SAVED_RUN, type Game } from './game.ts';
 
 /** Progress that survives a defeat. */
 export interface Meta {
@@ -92,6 +92,22 @@ export function bank(meta: Meta, g: Game): boolean {
   meta.legacy += firstConquest(g);
   return true;
 }
+/** Pays the Legacy of an open run that an older version of the game wrote. Returns false when the text is not one. */
+export function bankOld(meta: Meta, id: string, text: string): boolean {
+  try {
+    const { v, run } = JSON.parse(text) as { v: number; run: { legacy: number; cleared: number; age: number; land?: number } };
+    const land = run.land ?? 0;
+    if (!(v < SAVED_RUN) || ![run.legacy, run.cleared, run.age, land].every(isCount) || !LANDS[land]) return false;
+    meta.legacy += run.legacy;
+    meta.runs++;
+    meta.best[land] = Math.max(meta.best[land], run.cleared);
+    meta.bestAge = Math.max(meta.bestAge, run.age);
+    meta.lastRun = id;
+    return true;
+  } catch {
+    return false;
+  }
+}
 /** What the first conquest of a land in an era pays, over the Legacy of the run. */
 export const firstConquest = (g: Game): number => Math.round(CONQUEST * g.mods.legacy);
 
@@ -118,14 +134,15 @@ export const awayRate = (meta: Meta): number => {
   for (let i = 0; i < meta.conquered; i++) sum += AWAY.perHour * AWAY.growth ** i;
   return sum * ERA.legacy ** meta.era;
 };
+const HOUR = 3_600_000;
 /** Pays the tribute of the time away. The part that is less than one point waits for the next visit. */
 export function collectAway(meta: Meta, now: number): number {
   const rate = awayRate(meta);
   if (rate === 0 || meta.seen === 0 || now < meta.seen) { meta.seen = now; return 0; }
-  const paid = Math.floor(Math.min(AWAY.hours, (now - meta.seen) / 3_600_000) * rate);
+  const earned = Math.min(AWAY.hours, (now - meta.seen) / HOUR) * rate, paid = Math.floor(earned);
   if (paid < 1) return 0;
   meta.legacy += paid;
-  meta.seen = now;
+  meta.seen = now - Math.round((earned - paid) / rate * HOUR);
   return paid;
 }
 

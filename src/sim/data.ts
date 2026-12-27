@@ -76,7 +76,7 @@ export const LANDS: LandDef[] = [
       near(t('Mijo', 'Millet Field'), 'food', 450, 330), near(t('Saucedal', 'Willows'), 'wood', 830, 330), near(t('Arroyo dorado', 'Golden Brook'), 'gold', 640, 490),
       far(t('Pastos altos', 'High Pasture'), 'food', 215, 140), far(t('Pinar del viento', 'Windy Pines'), 'wood', 1065, 140), far(t('Túmulo antiguo', 'Ancient Barrow'), 'gold', 215, 500),
     ],
-    elites: ['bowrider'], boss: 'khatun', hp: 5, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
+    elites: ['bowrider'], boss: 'khatun', hp: 6.5, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
   },
   {
     id: 'north', name: t('El Norte', 'The North'), about: t('Nieve, pinos y un mar que nunca trae buenas noticias.', 'Snow, pines, and a sea that never brings good news.'),
@@ -85,7 +85,7 @@ export const LANDS: LandDef[] = [
       near(t('Centeno', 'Rye Field'), 'food', 480, 170), near(t('Abetal', 'Fir Grove'), 'wood', 800, 170), near(t('Vena helada', 'Frozen Vein'), 'gold', 640, 490),
       far(t('Bosque negro', 'Black Forest'), 'wood', 180, 300), far(t('Mina de los enanos', 'Dwarven Mine'), 'gold', 1100, 300), far(t('Valle abrigado', 'Sheltered Vale'), 'food', 960, 500),
     ],
-    elites: ['berserker'], boss: 'jarl', hp: 24, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
+    elites: ['berserker'], boss: 'jarl', hp: 42, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
     apply: (m) => { m.foodYield *= 0.5; m.woodYield *= 2; },
   },
   {
@@ -95,7 +95,7 @@ export const LANDS: LandDef[] = [
       near(t('Palmeral', 'Date Palms'), 'food', 500, 445), near(t('Acacias', 'Acacias'), 'wood', 780, 445), near(t('Pozo de oro', 'Gold Pit'), 'gold', 455, 200),
       far(t('Oasis', 'Oasis'), 'food', 205, 130), far(t('Minas del rey', "King's Mines"), 'gold', 1075, 130), far(t('Cedros', 'Cedars'), 'wood', 1075, 490),
     ],
-    elites: ['elephant'], boss: 'sultan', hp: 85, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
+    elites: ['elephant'], boss: 'sultan', hp: 180, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
     apply: (m) => { m.goldYield *= 1.5; },
   },
   {
@@ -105,7 +105,7 @@ export const LANDS: LandDef[] = [
       near(t('Campo quemado', 'Burnt Field'), 'food', 825, 385), near(t('Troncos negros', 'Black Trunks'), 'wood', 455, 385), near(t('Ascuas de oro', 'Golden Embers'), 'gold', 640, 495),
       far(t('Granero del Kan', "Khan's Granary"), 'food', 205, 170), far(t('Empalizada', 'Palisade'), 'wood', 1075, 170), far(t('Tesoro de la Horda', 'Hoard of the Horde'), 'gold', 1050, 500),
     ],
-    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 380, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
+    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 750, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
   },
 ];
 
@@ -177,6 +177,8 @@ export const BOSS_NAME: Partial<Record<EnemyKind, string>> = {
 };
 /** No single hit takes more than this part of the castle. The player always has time to answer. */
 export const CASTLE_HIT = 0.05;
+/** All the enemies together take at most this part of the castle per second. */
+export const CASTLE_LOSS = 0.15;
 /** Each age multiplies the health of the castle. */
 export const CASTLE_AGE = 1.5;
 /** A boss calls its elites each time that it loses this part of its health. */
@@ -205,7 +207,7 @@ export const WAVE_NAME: Record<WaveKind, string> = {
 };
 
 /** The Wonder. The player pays each stage, it takes some time, and it gives a power. The last stage calls the boss. */
-export interface StageDef { name: string; desc: string; icon: string; apply: (m: Mods) => void }
+export interface StageDef { name: string; desc: string; icon: string; /** What the player earns when it stands. */ legacy: number; apply: (m: Mods) => void }
 export const WONDER = {
   /** The age that lets the player start it. */
   age: 3,
@@ -218,10 +220,10 @@ export const WONDER = {
   bolt: { period: 2.6, part: 0.2, boss: 0.015 },
 };
 export const STAGES: StageDef[] = [
-  { name: t('Cimientos', 'Foundations'), icon: 'wall', desc: t('El castillo tiene el doble de vida y se repara solo.', 'The castle has twice the health and repairs itself.'), apply: (m) => { m.tcHp *= 2; m.tcRegen += 0.012; } },
-  { name: t('Talleres', 'Workshops'), icon: 'tools', desc: t('Los aldeanos traen el doble.', 'Villagers bring twice as much.'), apply: (m) => { m.carry *= 2; } },
-  { name: t('Gran balista', 'Great Ballista'), icon: 'ballista', desc: t('Dispara al enemigo más fuerte del mapa y le quita una quinta parte de su vida.', 'Shoots the strongest enemy on the map and takes a fifth of its health.'), apply: (m) => { m.ballista = true; } },
-  { name: t('Corona', 'Crown'), icon: 'crown', desc: t('Tus tropas hacen el doble de daño, y llega el señor de la guerra. Véncelo y la tierra es tuya.', 'Your troops deal double damage, and the lord of war comes. Defeat him and the land is yours.'), apply: (m) => { m.troopDamage *= 2; } },
+  { name: t('Cimientos', 'Foundations'), icon: 'wall', legacy: 15, desc: t('El castillo tiene el doble de vida y se repara solo.', 'The castle has twice the health and repairs itself.'), apply: (m) => { m.tcHp *= 2; m.tcRegen += 0.012; } },
+  { name: t('Talleres', 'Workshops'), icon: 'tools', legacy: 25, desc: t('Los aldeanos traen el doble.', 'Villagers bring twice as much.'), apply: (m) => { m.carry *= 2; } },
+  { name: t('Gran balista', 'Great Ballista'), icon: 'ballista', legacy: 40, desc: t('Dispara al enemigo más fuerte del mapa y le quita una quinta parte de su vida. A un señor de la guerra, un 1,5%.', 'Shoots the strongest enemy on the map and takes a fifth of its health. A lord of war loses 1.5%.'), apply: (m) => { m.ballista = true; } },
+  { name: t('Corona', 'Crown'), icon: 'crown', legacy: 0, desc: t('Tus tropas hacen el doble de daño, y llega el señor de la guerra. Véncelo y la tierra es tuya.', 'Your troops deal double damage, and the lord of war comes. Defeat him and the land is yours.'), apply: (m) => { m.troopDamage *= 2; } },
 ];
 
 /** The caravans of the conquered lands. Each land sends its goods. */
@@ -534,7 +536,7 @@ export const TREE: TreeNode[] = [
 
 /** What the crowns of a New Era buy. These change how the player plays, and no era takes them away. */
 export const CROWNS: TreeNode[] = [
-  { id: 'glory', name: t('Gloria', 'Glory'), desc: t('×1,5 de carga y de daño y vida de las tropas.', '×1.5 load, troop damage and troop health.'), costs: Array.from({ length: 40 }, (_, i) => 1 + i), x: 50, y: 50, icon: 'crown', apply: (m, l) => { m.carry *= 1.5 ** l; m.troopDamage *= 1.5 ** l; m.troopHp *= 1.5 ** l; } },
+  { id: 'glory', name: t('Gloria', 'Glory'), desc: t('×1,5 de carga y de daño y vida de las tropas.', '×1.5 load, troop damage and troop health.'), costs: Array.from({ length: 60 }, (_, i) => 1 + (i >> 1)), x: 50, y: 50, icon: 'crown', apply: (m, l) => { m.carry *= 1.5 ** l; m.troopDamage *= 1.5 ** l; m.troopHp *= 1.5 ** l; } },
   { id: 'king', name: t('El Rey', 'The King'), desc: t('El rey lucha en persona. Acude donde lanzas la Arenga, golpea en área y vuelve si cae.', 'The king fights in person. He goes where you Rally, hits an area, and comes back if he falls.'), costs: [3, 4, 6, 9], requires: 'glory', x: 50, y: 18, icon: 'king', apply: (m, l) => { m.king = 2 ** (l - 1); } },
   { id: 'lineage', name: t('Estirpes', 'Lineages'), desc: t('Eliges un pueblo al empezar cada partida. Cada uno juega de otra manera.', 'Choose a people before each run. Each one plays in its own way.'), costs: [3], requires: 'glory', x: 20, y: 34, icon: 'shield', apply: () => {} },
   { id: 'heritage', name: t('Herencia feudal', 'Feudal Heritage'), desc: t('Empiezas en la Edad Feudal, con su monumento.', 'You start in the Feudal Age, with its landmark.'), costs: [4], requires: 'glory', x: 80, y: 34, icon: 'house-0', apply: (m) => { m.headStart = true; } },
