@@ -1,0 +1,13 @@
+**
+!package.json
+!pnpm-lock.yaml
+!tsconfig.json
+!index.html
+!src/
+!public/
+!tests/
+!tools/
+!nginx.conf
+**/.env*
+**/*.pem
+**/*.key

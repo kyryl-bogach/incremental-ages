@@ -1,0 +1,28 @@
+name: incremental-ages
+
+services:
+  website:
+    image: incremental-ages:local
+    build:
+      context: /srv/incrementalages.bogach.es
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      VIRTUAL_HOST: incrementalages.bogach.es
+      VIRTUAL_PORT: "8080"
+      LETSENCRYPT_HOST: incrementalages.bogach.es
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - nginx-proxy
+
+networks:
+  nginx-proxy:
+    external: true
