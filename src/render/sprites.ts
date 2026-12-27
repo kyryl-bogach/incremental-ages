@@ -85,6 +85,39 @@ function raider(frame: number): Pixels {
   return p.outline();
 }
 
+function outrider(frame: number): Pixels {
+  const p = new Pixels(38, 34), stride = [0, 3, 0, -3][frame], y = frame % 2;
+  for (const [x, step] of [[9, stride], [13, -stride], [22, stride], [25, -stride]]) {
+    p.line(x, 21, x + step, 30, hide[1]).line(x + 1, 21, x + step + 1, 30, hide[2]).rect(x + step, 30, 3, 2, INK);
+  }
+  p.ball(17, 21, 11, 6, hide).ball(27, 16, 5, 7, hide).ball(31, 13, 5, 3, hide);
+  p.line(8, 19, 1, 25 + y, INK).line(8, 20, 2, 26 + y, INK).rect(24, 10, 3, 9, INK);
+  p.rect(28, 8, 2, 3, hide[2]).dot(31, 12, linen[2]).rect(33, 11, 1, 5, red[2]);
+  p.rect(11, 17, 12, 6, red[1]).rect(11, 21, 12, 2, red[3]).rect(15, 17, 3, 8, hide[0]);
+  p.block(12, 10 + y, 9, 8, hide).ball(16, 7 + y, 5, 5, hide, 0.1);
+  p.rect(15, 6 + y, 6, 3, skin[1]).dot(19, 7 + y, INK).rect(12, 9 + y, 10, 3, red[2]);
+  p.line(12, 10 + y, 2, 6 - y, red[3]).line(12, 11 + y, 2, 7 - y, red[2]);
+  p.line(15, 19 + y, 34, 3 + y, bark[3]).line(30, 6 + y, 35, 2 + y, stone[4]).rect(19, 14 + y, 4, 3, skin[1]);
+  return p.outline();
+}
+
+function warlord(frame: number): Pixels {
+  const p = new Pixels(36, 40), y = frame % 2, stride = [0, 2, 0, -2][frame];
+  for (const x of [10 + stride, 19 - stride]) p.block(x, 29, 5, 8, stone).rect(x, 36, 6, 2, hide[0]);
+  p.block(8, 17 + y, 17, 15, red).rect(8, 26 + y, 17, 3, hide[0]).rect(15, 26 + y, 4, 3, gold[2]);
+  p.ball(16, 12 + y, 8, 8, stone).rect(11, 11 + y, 13, 6, hide[0]).rect(12, 12 + y, 10, 2, red[3]);
+  p.rect(16, 6 + y, 3, 10, gold[2]).rect(9, 9 + y, 15, 2, gold[1]).rect(13, 16 + y, 9, 4, hide[1]);
+  for (const x of [7, 24]) {
+    const dir = x < 16 ? -1 : 1;
+    p.line(x, 10 + y, x + 3 * dir, 3 + y, linen[2]).line(x - dir, 10 + y, x + 3 * dir, 2 + y, linen[1]);
+    p.ball(x, 19 + y, 5, 4, stone, 0.1).rect(x - 4, 20 + y, 9, 2, gold[1]);
+  }
+  p.ball(9, 26 + y, 7, 7, red).ball(9, 26 + y, 4, 4, gold).ball(9, 26 + y, 2, 2, stone);
+  p.rect(28, 7 + y, 2, 25, bark[3]).rect(30, 5 + y, 4, 9, stone[3]).rect(33, 4 + y, 2, 11, stone[4]);
+  p.rect(27, 7 + y, 4, 4, gold[2]).rect(25, 23 + y, 6, 4, skin[0]);
+  return p.outline();
+}
+
 function ram(frame: number): Pixels {
   const p = new Pixels(46, 30);
   const push = frame % 2;
@@ -278,6 +311,8 @@ const COLORS: Record<string, string> = {
   g: leaf[2], G: leaf[4], y: gold[1], Y: gold[2], L: gold[3], e: stone[1], E: stone[3], n: linen[2], N: linen[1], p: purple[1], P: purple[2],
 };
 const ICONS = {
+  crown: ['.......kk.......','..kk..kLLk..kk..','.kLYk.kYYk.kYLk.','..kYkkLRRLkkYk..','kkkYLkYRRYYLYkkk','kLYYLkYYYYLYYLyk','.kLYYLYLLLYYYyk.','.kYBYYLRRLYYByk.','.kYYYyYRRYYyyyk.','..kyyyyyyyyyyk..','..kLLLLYYYYYyk..','..kYBBYRRYYByk..','..kyyyyyyyyyyk..','..kkkkkkkkkkkk..'],
+  scroll: ['..kkkkkkkkkkkk..','.knnnnnnnnnnnNk.','.kNkkNNNNNNkNNk.','.kkknnnnnnnNkkk.','...knwwwwwNNk...','...knnnnnnnNk...','...knwwwwNNNk...','...knnnnnnnNk...','...knwwwNRRNk...','...knnnNROORk...','..kkkkkkRRRRk...','.knnnnnNkrRrk...','.kNkNNNNkrkrk...','..kkkkkkk.k.k...'],
   food: ['....kLk....', '..kkLYLkk..', '.kLYkLkYLk.', '.kYLYkYLYk.', '..kYLYLYk..', '.kLkYLYkLk.', '.kYLkYkLYk.', '..kYLYLYk..', '...kkYkk...', '....kyk....', '....kyk....', '....kkk....'],
   wood: ['...kkkkkkk..', '..ktkWWWWWk.', '.ktWtkWWWwk.', '.kWtWkwwwwk.', 'kkktkkkkkkkk', 'ktkWWWktkWWk', 'tWtkWktWtkWk', 'WtWkwkWtWkwk', 'ktkwwwktkwwk', '.kkkkkkkkkk.'],
   coin: ['...kkkkk...', '..kLLLYYk..', '.kLYYYYYyk.', 'kLYYkkkYYyk', 'kLYkLYYyYyk', 'kLYkYYYyYyk', 'kYYkYYyyYyk', 'kYYYkkkYYyk', '.kYYYYYyyk.', '..kyyyyyk..', '...kkkkk...'],
@@ -310,7 +345,7 @@ function fromText(rows: string[]): Pixels {
 }
 
 const PAINT = {
-  villager: () => villager(0, 'axe'), soldier: () => soldier(0, 1), archer: () => archer(0, 1), rider: () => rider(0, 2), raider: () => raider(0), ram: () => ram(0), khan: () => khan(0),
+  villager: () => villager(0, 'axe'), soldier: () => soldier(0, 1), archer: () => archer(0, 1), rider: () => rider(0, 2), raider: () => raider(0), outrider: () => outrider(0), warlord: () => warlord(0), ram: () => ram(0), khan: () => khan(0),
   camp, tower: () => tower(2), town: () => town(1), chest, frenzy: flame, flag,
 };
 const painters = new Map<string, () => Pixels>(Object.entries(PAINT));
@@ -326,6 +361,8 @@ for (let i = 0; i < 4; i++) {
     painters.set(`rider-${age}-${i}`, () => rider(i, age));
   }
   painters.set(`raider-${i}`, () => raider(i));
+  painters.set(`outrider-${i}`, () => outrider(i));
+  painters.set(`warlord-${i}`, () => warlord(i));
   painters.set(`ram-${i}`, () => ram(i));
   painters.set(`khan-${i}`, () => khan(i));
   painters.set(`town-${i}`, () => town(i));

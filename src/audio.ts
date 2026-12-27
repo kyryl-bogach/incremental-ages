@@ -110,6 +110,7 @@ export function playEvent(e: GameEvent): void {
     case 'tcHit': limited('tcHit', 0.12, () => { noise(0.25, 0.5, 380); tone(75, 0.25, 0.35, 'sine', 0, 0.6); }); break;
     case 'upgrade': chord([523, 784, 1047], 0.13, 0.06, 0.25); break;
     case 'age': chord([262, 330, 392, 523, 659, 784], 0.2, 0.09, 0.9); break;
+    case 'decree': chord([392, 494, 587, 784], 0.16, 0.07, 0.6); break;
     case 'rally': tone(294, 0.16, 0.2, 'sawtooth'); tone(440, 0.32, 0.2, 'sawtooth', 0.13); break;
     case 'chest': tone(1319, 0.12, 0.07); tone(1760, 0.2, 0.07, 'triangle', 0.09); break;
     case 'frenzy': chord([440, 554, 659, 880, 1109], 0.15, 0.05, 0.4); break;
@@ -122,4 +123,5 @@ export function playEvent(e: GameEvent): void {
 }
 
 export function playBuy(level: number): void { chord([392, 494, 587, 784].map((n) => n * 1.06 ** (level * 2)), 0.15, 0.05, 0.4); }
+export function playFeat(): void { chord([784, 988, 1175, 1568], 0.12, 0.06, 0.35); }
 export function playVictory(): void { chord([262, 392, 523, 659, 784, 1047, 1319], 0.24, 0.13, 1.3); }

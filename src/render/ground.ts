@@ -1,4 +1,5 @@
 import { MAP, SITES, TC } from '../sim/data.ts';
+import type { View } from './view.ts';
 import { sequence } from './pixels.ts';
 import { image, PIXEL } from './sprites.ts';
 
@@ -21,18 +22,23 @@ function smooth(x: number, y: number): number {
   return top * (1 - fy) + low * fy;
 }
 
-/** Paints the whole ground once: grass, paths, worked soil and the forest with its shadows. */
-export function paintGround(): HTMLCanvasElement {
+function terrain() {
   const canvas = document.createElement('canvas');
   canvas.width = (MAP.w + MARGIN.x * 2) / PIXEL;
   canvas.height = (MAP.h + MARGIN.y * 2) / PIXEL;
   const ctx = canvas.getContext('2d')!;
   const data = ctx.createImageData(canvas.width, canvas.height);
   const grass = GRASS.map(hexToRgb), path = PATH.map(hexToRgb), floor = hexToRgb('#1f4a3a');
-  const routes = SITES.map((s) => ({ dx: s.x - TC.x, dy: s.y - TC.y, l2: (s.x - TC.x) ** 2 + (s.y - TC.y) ** 2 }));
+  const routes = SITES.map((s) => {
+    const dx = s.x - TC.x, dy = s.y - TC.y, l2 = dx * dx + dy * dy;
+    return { dx, dy, l2, ux: dx / Math.sqrt(l2), uy: dy / Math.sqrt(l2) };
+  });
+  // Beyond the fringe the forest floor is solid. Skip the noise and distance tests.
+  ctx.fillStyle = '#1f4a3a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  for (let j = 0; j < canvas.height; j++) {
-    for (let i = 0; i < canvas.width; i++) {
+  for (let j = (MARGIN.y - 40) / PIXEL; j < (MARGIN.y + MAP.h + 40) / PIXEL; j++) {
+    for (let i = (MARGIN.x - 40) / PIXEL; i < (MARGIN.x + MAP.w + 40) / PIXEL; i++) {
       const x = i * PIXEL - MARGIN.x, y = j * PIXEL - MARGIN.y;
       const inside = Math.min(x, MAP.w - x, y, MAP.h - y);
       const speck = noise(i, j);
@@ -40,12 +46,17 @@ export function paintGround(): HTMLCanvasElement {
       let dirt = Infinity;
       if (inside > 0) {
         dirt = Math.hypot(x - TC.x, (y - TC.y - 24) * 1.45) - 104;
-        SITES.forEach((s, n) => {
-          const { dx, dy, l2 } = routes[n];
+        for (let n = 0; n < routes.length; n++) {
+          const s = SITES[n], { dx, dy, l2, ux, uy } = routes[n];
+          if (Math.abs(x - s.x) < 80 && Math.abs(y - s.y) < 80) {
+            dirt = Math.min(dirt, Math.sqrt((x - s.x) ** 2 + ((y - s.y - 4) * 1.35) ** 2) - (s.rich ? 58 : 46));
+          }
+          // A path bends at most ten units away from its straight line.
+          if (Math.abs((x - TC.x) * uy - (y - TC.y) * ux) > 42) continue;
           const k = Math.min(1, Math.max(0, ((x - TC.x) * dx + (y - TC.y) * dy) / l2));
           const bend = Math.sin(k * Math.PI * 2 + n) * 10 * Math.sin(k * Math.PI);
-          dirt = Math.min(dirt, Math.hypot(x - TC.x - dx * k + bend * (dy / Math.sqrt(l2)), y - TC.y - dy * k - bend * (dx / Math.sqrt(l2))) - 11, Math.hypot(x - s.x, (y - s.y - 4) * 1.35) - (s.rich ? 58 : 46));
-        });
+          dirt = Math.min(dirt, Math.sqrt((x - TC.x - dx * k + bend * uy) ** 2 + (y - TC.y - dy * k - bend * ux) ** 2) - 11);
+        }
         dirt += (smooth(i / 7, j / 7) - 0.5) * 20 + (speck - 0.5) * 4;
       }
       if (dirt < 0) {
@@ -67,7 +78,7 @@ export function paintGround(): HTMLCanvasElement {
       data.data[at + 3] = 255;
     }
   }
-  ctx.putImageData(data, 0, 0);
+  ctx.putImageData(data, 0, 0, (MARGIN.x - 40) / PIXEL, (MARGIN.y - 40) / PIXEL, (MAP.w + 80) / PIXEL, (MAP.h + 80) / PIXEL);
 
   const next = sequence(77);
   const free = (x: number, y: number, room: number) =>
@@ -104,16 +115,32 @@ export function paintGround(): HTMLCanvasElement {
       trees.push({ x: tx, y: ty, name: `${smooth(tx / 210 + 9, ty / 210) > 0.5 ? 'fir' : 'tree'}-${Math.floor(next() * 4)}` });
     }
   }
-  trees.sort((a, b) => a.y - b.y);
+  return { canvas, trees };
+}
+
+let base: ReturnType<typeof terrain> | undefined;
+
+/** Reuse the terrain on rotation. Paint the trees upright in their new depth order. */
+export function paintGround(map: View['map']): HTMLCanvasElement {
+  base ??= terrain();
+  const margin = map.project(MARGIN);
+  const canvas = document.createElement('canvas');
+  canvas.width = (map.w + margin.x * 2) / PIXEL;
+  canvas.height = (map.h + margin.y * 2) / PIXEL;
+  const ctx = canvas.getContext('2d')!;
+  if (map.tall) ctx.setTransform(0, 1, 1, 0, 0, 0);
+  ctx.drawImage(base.canvas, 0, 0);
+  ctx.resetTransform();
+  const trees = base.trees.map(t => ({ ...map.project(t), name: t.name })).sort((a, b) => a.y - b.y);
   ctx.fillStyle = 'rgb(16 34 48 / .3)';
   for (const t of trees) {
     ctx.beginPath();
-    ctx.ellipse((t.x + MARGIN.x) / PIXEL + 7, (t.y + MARGIN.y) / PIXEL - 1, 15, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse((t.x + margin.x) / PIXEL + 7, (t.y + margin.y) / PIXEL - 1, 15, 5, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   for (const t of trees) {
     const art = image(t.name);
-    ctx.drawImage(art, Math.round((t.x + MARGIN.x) / PIXEL - art.width / 2), Math.round((t.y + MARGIN.y) / PIXEL - art.height + 2));
+    ctx.drawImage(art, Math.round((t.x + margin.x) / PIXEL - art.width / 2), Math.round((t.y + margin.y) / PIXEL - art.height + 2));
   }
   return canvas;
 }

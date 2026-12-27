@@ -4,25 +4,36 @@ An incremental game with a medieval economy. Each site that you work is a site t
 
 **Play it: [incrementalages.bogach.es](https://incrementalages.bogach.es)** (in English and Spanish)
 
-![A raid: the troops defend the gold vein inside the circle of the rally](docs/screenshots/raid.webp)
+![Three squads defend the distant sites, and red signs warn of the next raid](docs/screenshots/raid.webp)
 
 Gather food, wood and gold. Advance through four ages. Place your banners before each raid arrives.
 When the town falls, spend the Legacy that you earned in a permanent tree, and go further in the next run.
+
+- **Decrees.** After every second raid you pick one of three. There are 24, from common to epic, and they last one run.
+- **Raids.** Raiders, rams, fast horsemen and two warlords come before the Khan. The map shows who comes and where.
+- **Fury.** Each victory over the Khan opens a harder horde that pays more Legacy. It has no limit.
+- **Feats.** 19 goals pay Legacy once and reward another way to play.
 
 | Title | Start of a run | Legacy tree |
 |---|---|---|
 | ![Title screen](docs/screenshots/title.webp) | ![Start of a run](docs/screenshots/start.webp) | ![Legacy tree](docs/screenshots/tree.webp) |
 
-## Touch controls
+## On a phone
 
-On Android, Start fills the screen and turns it sideways. The pause menu can turn this off.
+Hold the phone upright or sideways. You can turn it during a run.
+On Android, Start fills the screen. The pause menu can turn this off.
 On an iPhone, use Share and then Add to Home Screen to hide the browser bars.
-Turn the phone sideways to play. Turn it upright to pause.
-Tap a site to manage its workers and buildings. Hold a control to read its help.
-Drag a banner or tap its number and then the destination.
-To use the rally, tap Rally and then the map.
 
-![The touch layout on a phone](docs/screenshots/phone.webp)
+- Tap a site to manage its workers and buildings. Hold a control to read its help.
+- Drag a banner, or tap its number and then the destination.
+- To use the rally, tap Rally and then the map.
+
+The browser saves the run while you play. If the phone closes the page, the title offers to continue.
+After the first visit the game also works without a connection.
+
+| Upright | A decree | Sideways |
+|---|---|---|
+| ![The game on an upright phone](docs/screenshots/phone-upright.webp) | ![The choice of a decree](docs/screenshots/phone-decree.webp) | ![The game on a phone held sideways](docs/screenshots/phone.webp) |
 
 ## Run it
 
@@ -34,7 +45,7 @@ pnpm dev
 | Command | Use |
 |---|---|
 | `pnpm test` | Run the tests of the simulation |
-| `pnpm balance` | Play full campaigns with a bot and print each run |
+| `pnpm balance [style] [runs]` | Play a campaign with a bot and print each run. The styles are `balanced`, `greedy`, `turtle`, `novice` and `passive` |
 | `pnpm build` | Check the types and build to `dist` |
 
 Add `?seed=5` to the address to repeat the same run.
@@ -45,10 +56,12 @@ Add `?seed=5` to the address to repeat the same run.
 - `src/sim/data.ts`: all the content and the balance numbers. Change the difficulty here.
 - `src/render`: the PixiJS scene. `pixels.ts` has the drawing tools and the palette. `sprites.ts` and `ground.ts` draw all the art in code.
 - `src/ui`: HTML interface and screens. `frames.ts` draws the pixel frames that `style.css` uses.
-- `src/language.ts`: Spanish or English, from the preferences of the browser. Each text has both languages in one place.
+- `src/language.ts`: Spanish or English, from the browser or from the button in the title. Each text has both languages in one place.
+- `public/sw.js`: the offline copy. It asks the server first, so a new version arrives at the next visit.
 - `src/audio.ts` and `src/music.ts`: synthesized sound and music. There are no audio files.
 
-The browser keeps the progress in `localStorage`, in the key `incremental-ages.save`.
+The browser keeps the progress in `localStorage`, in the key `incremental-ages.save`. The open run is in `incremental-ages.run`.
+If you change the shape of `Game`, change `SAVED_RUN` in `game.ts`, so an old run does not load.
 
 ## Deploy
 

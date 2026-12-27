@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { perSecond, seconds } from '../src/clock.ts';
 import { BAR, parseBar, PHRASES } from '../src/music.ts';
-import { baseMods, SITES, TREE, TROOP_AGE, TROOPS, WAVES } from '../src/sim/data.ts';
+import { AGES, baseMods, BOSS_WAVES, FURY, DECREES, SITES, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES } from '../src/sim/data.ts';
 import { Game, STEP } from '../src/sim/game.ts';
-import { buy, isUnlocked, modsFor, newMeta, parseMeta } from '../src/sim/meta.ts';
+import { FEATS } from '../src/sim/feats.ts';
+import { bank, buy, claimFeats, isUnlocked, modsFor, newMeta, parseMeta } from '../src/sim/meta.ts';
 
 const NO_RECORDS = { bestWave: 0, bestAge: 0 };
 const newGame = (change = {}) => new Game({ ...baseMods(), ...change }, NO_RECORDS, 1);
-const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds / STEP && !g.over; i++) g.step(); };
+const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds / STEP && !g.over; i++) { if (g.offer) g.chooseDecree(0); g.step(); } };
 const rich = (g: Game) => { g.stock = { food: 1e6, wood: 1e6, gold: 1e6 }; };
 
 test('the same seed gives the same run', () => {
@@ -227,6 +228,7 @@ test('to beat the Khan wins the run', () => {
   const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 });
   for (let i = 0; i < 60 * 600 && !g.over; i++) {
     g.callWave();
+    if (g.offer) g.chooseDecree(0);
     g.step();
   }
   assert.equal(g.over, 'victory');
@@ -261,7 +263,8 @@ function lateGame(): Game {
   rich(g);
   return g;
 }
-const raid = (g: Game, site: number) => { g.next = { ...g.next, eta: 0, groups: [{ target: site, x: SITES[site].x, y: 20, raiders: 4, rams: 0, khan: 0 }] }; };
+const units = (change: object) => ({ raider: 0, outrider: 0, ram: 0, warlord: 0, khan: 0, ...change });
+const raid = (g: Game, site: number) => { g.next = { ...g.next, eta: 0, groups: [{ target: site, x: SITES[site].x, y: 20, units: units({ raider: 4 }) }] }; };
 
 test('each age gives a banner, and the army splits into equal mixed squads', () => {
   const g = lateGame();
@@ -276,7 +279,7 @@ test('each age gives a banner, and the army splits into equal mixed squads', () 
 
 test('an order does not take the banner that already covers a target', () => {
   const g = lateGame();
-  g.next.groups = [3, 5].map((target) => ({ target, x: 0, y: 0, raiders: 1, rams: 0, khan: 0 }));
+  g.next.groups = [3, 5].map((target) => ({ target, x: 0, y: 0, units: units({ raider: 1 }) }));
   const first = g.order(SITES[3]), second = g.order(SITES[5]);
   assert.notEqual(first, second);
   g.trainTroop('soldier'); g.trainTroop('soldier'); g.trainTroop('soldier'); g.trainTroop('soldier');
@@ -313,10 +316,170 @@ test('an age unlocks troops and makes the ones that exist stronger', () => {
   assert.equal(g.trainTroop('archer'), true);
 });
 
+test('a cleared raid offers three different decrees and the clock waits', () => {
+  const g = newGame({ startSoldiers: 5, troopDamage: 1e6 });
+  for (let i = 0; i < 60 * 90 && !g.offer; i++) g.step();
+  assert.equal(g.cleared, 1);
+  assert.equal(new Set(g.offer).size, 3);
+  const { time } = g;
+  g.step();
+  assert.equal(g.time, time);
+  assert.equal(g.callWave(), false);
+  const first = [...g.offer!];
+  assert.equal(g.reroll(), true);
+  assert.ok(g.offer!.every((id) => !first.includes(id)));
+  assert.equal(g.reroll(), false, 'only one reroll at the start');
+  assert.equal(g.chooseDecree(3), false);
+  assert.equal(g.chooseDecree(1), true);
+  assert.equal(g.offer, null);
+  g.step();
+  assert.ok(g.time > time);
+});
+
+test('every decree changes the run, and what stands gets the new health', () => {
+  for (const d of DECREES) {
+    const g = lateGame();
+    g.trainTroop('soldier');
+    g.buildCamp(0);
+    g.tc.hp = 10;
+    const state = () => JSON.stringify([g.mods, g.stock, g.troops, g.tc, g.sites]);
+    const before = state(), { maxHp } = g.troops[0], { troopHp } = g.mods, camp = g.sites[0].camp!.maxHp / g.mods.buildingHp;
+    g.offer = [d.id];
+    g.chooseDecree(0);
+    assert.notEqual(state(), before, d.id);
+    assert.ok(Math.abs(g.troops[0].maxHp - maxHp * g.mods.troopHp / troopHp) < 1e-9, d.id);
+    assert.ok(Math.abs(g.sites[0].camp!.maxHp - camp * g.mods.buildingHp) < 1e-9, d.id);
+  }
+});
+
+test('two choices at the same time come one after the other', () => {
+  const g = newGame({ startSoldiers: 9, troopDamage: 1e6 });
+  for (let i = 0; i < 60 * 60 && !g.offer; i++) { if (g.time > 30) rich(g); g.step(); }
+  assert.equal(g.ageUp(), false, 'no age during an offer');
+  g.chooseDecree(0);
+  rich(g);
+  assert.ok(g.ageUp());
+  assert.ok(g.stopped && !g.offer);
+  g.chooseLandmark(0);
+  assert.equal(g.stopped, false);
+});
+
+test('a warlord leads the raids 5 and 10, and the Khan the last one', () => {
+  const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 }), bosses: [number, string][] = [];
+  for (let seen = 0; !g.over;) {
+    if (g.next.n !== seen) {
+      seen = g.next.n;
+      for (const it of g.next.groups) for (const kind of ['warlord', 'khan'] as const) if (it.units[kind]) bosses.push([seen, kind]);
+    }
+    g.callWave();
+    if (g.offer) g.chooseDecree(0);
+    g.step();
+  }
+  assert.deepEqual([...new Set(bosses.map((b) => b.join(' ')))], [...BOSS_WAVES.map((n) => `${n} warlord`), `${WAVES.last} khan`]);
+});
+
+test('a victory gives a fury, and a fury makes the next run harder and richer', () => {
+  const meta = newMeta(), g = newGame();
+  g.over = 'victory';
+  bank(meta, g);
+  assert.deepEqual([meta.wins, meta.maxFury, meta.fury], [1, 1, 0]);
+  meta.fury = 1;
+  const m = modsFor(meta);
+  assert.equal(m.enemyHp, FURY.hp);
+  assert.ok(m.legacy > 1);
+  // A save from the first version has no maxFury.
+  const { maxFury, fury, feats, ...old } = meta;
+  assert.deepEqual([parseMeta(JSON.stringify(old))!.maxFury, parseMeta(JSON.stringify(old))!.feats], [1, []]);
+  assert.equal(parseMeta(JSON.stringify({ ...meta, fury: 9 }))!.fury, 1);
+});
+
+test('a feat pays once', () => {
+  const meta = newMeta(), g = newGame();
+  g.cleared = 1;
+  assert.deepEqual(claimFeats(meta, g).map((f) => f.id), ['blood']);
+  assert.equal(meta.legacy, FEATS[0].reward);
+  assert.equal(claimFeats(meta, g).length, 0);
+  assert.equal(new Set(FEATS.map((f) => f.id)).size, FEATS.length);
+});
+
+/** Presses a random button. It also gives orders that the interface does not allow. */
+function randomOrder(g: Game, next: () => number): void {
+  const site = Math.floor(next() * SITES.length), p = { x: next() * 1500 - 100, y: next() * 800 - 80 };
+  const orders = [
+    () => g.trainVillager(), () => g.trainTroop(TROOP_KINDS[Math.floor(next() * 3)]), () => g.buyTools(), () => g.buyForge(), () => g.ageUp(),
+    () => g.chooseLandmark(next() < 0.5 ? 0 : 1), () => g.chooseDecree(Math.floor(next() * 4)), () => g.reroll(), () => g.send(site), () => g.recall(site),
+    () => g.buildCamp(site), () => g.buildTower(site), () => g.moveBanner(Math.floor(next() * g.banners.length), p), () => g.order(p), () => g.click(g.chest ?? p),
+    () => { if (next() < 0.1) g.toggleBell(); }, () => { if (next() < 0.05) g.callWave(); },
+  ];
+  orders[Math.floor(next() * orders.length)]();
+}
+
+test('random orders never break a run, and a saved run continues the same way', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    let state = seed;
+    const next = () => { state = Math.imul(state, 48271) % 2147483647; return Math.abs(state) / 2147483647; };
+    const change = seed % 3 ? { troopDamage: 6, troopHp: 5, carry: 4, phoenix: true, autoBell: seed % 2 === 0, autoTrain: seed % 4 === 0 } : {};
+    let g = newGame(change), copy: Game | null = null;
+    for (let i = 0; i < 60 * 300 && !g.over; i++) {
+      if (i % 11 === 0) {
+        const before = state;
+        randomOrder(g, next);
+        if (copy) { const after = state; state = before; randomOrder(copy, next); state = after; }
+      }
+      g.step();
+      copy?.step();
+      if (i % 600 === 0 && !g.over) {
+        if (copy) assert.equal(copy.save(), g.save(), `seed ${seed}, step ${i}`);
+        copy = Game.load(g.save());
+        assert.ok(copy);
+        const numbers = [...Object.values(g.stock), g.tc.hp, g.legacy, ...g.villagers.flatMap((v) => [v.x, v.y]), ...g.troops.flatMap((t) => [t.x, t.y, t.hp]), ...g.enemies.flatMap((e) => [e.x, e.y, e.hp])];
+        assert.ok(numbers.every(Number.isFinite), `seed ${seed}, step ${i}`);
+        assert.ok(Object.values(g.stock).every((n) => n >= 0));
+        SITES.forEach((_, s) => assert.ok(g.workers(s) <= g.slots(s)));
+        assert.ok(g.troops.every((t) => t.squad < g.banners.length));
+        assert.equal(g.banners.length, g.age + 1);
+        assert.ok(g.age <= AGES.length);
+      }
+      g.events.length = 0;
+      if (copy) copy.events.length = 0;
+    }
+  }
+});
+
+test('a broken saved run is refused', () => {
+  for (const bad of ['', '{', 'null', '{"v":0,"run":{}}', '{"v":1}', '{"v":1,"run":{}}', '{"v":1,"run":{"time":1,"villagers":[]}}']) assert.equal(Game.load(bad), null);
+  const saved = (change: object) => { const it = JSON.parse(newGame().save()); Object.assign(it.run, change); return JSON.stringify(it); };
+  assert.ok(Game.load(saved({})));
+  for (const bad of [{ next: null }, { mods: {} }, { offer: ['gone'] }, { decrees: { gone: 1 } }, { stock: { food: null, wood: 1, gold: 1 } }]) assert.equal(Game.load(saved(bad)), null);
+});
+
 test('each bar of the music has six beats and a chord', () => {
   for (const { chords, tune } of Object.values(PHRASES)) {
     const bars = tune.split('|');
     assert.equal(bars.length, chords.split(' ').length);
     for (const bar of bars) assert.equal(parseBar(bar).length, BAR, bar);
   }
+});
+
+test('early calls stop at two raids on the map, and each raid pays its call once', () => {
+  const g = newGame({ tcHp: 1e9 });
+  assert.ok(g.callWave());
+  assert.equal(g.callWave(), false, 'the same raid');
+  g.step();
+  assert.ok(g.callWave());
+  g.step();
+  assert.equal(g.canCall, false);
+  assert.equal(g.calls, 2);
+  assert.equal(g.raid, 1);
+});
+
+test('a raid counts only after the ones before it', () => {
+  const g = newGame({ tcHp: 1e9 });
+  g.callWave(); g.step(); g.callWave(); g.step();
+  const beat = (n: number) => { for (const e of g.enemies) if (e.wave === n) (g as unknown as { hurtEnemy(e: object, d: number): void }).hurtEnemy(e, 1e9); g.step(); };
+  beat(2);
+  assert.deepEqual([g.cleared, g.offer], [0, null]);
+  beat(1);
+  assert.equal(g.cleared, 2);
+  assert.deepEqual(g.offer!.map((id) => DECREES.find((d) => d.id === id)!.about), ['work', 'war', 'now']);
 });

@@ -1,10 +1,11 @@
 // Plays a whole campaign with a simple bot and prints how each run ends.
 // It finds broken curves and dead ends. It does not measure fun.
-import { SITES, TC, TREE, type TroopKind } from '../src/sim/data.ts';
+import { seconds } from '../src/clock.ts';
+import { DECREES, SITES, TC, TREE, type Rarity, type TroopKind } from '../src/sim/data.ts';
 import { Game, inRally, STEP, type Point } from '../src/sim/game.ts';
-import { buy, canBuy, modsFor, newMeta, nextCost, type Meta } from '../src/sim/meta.ts';
+import { bank, buy, canBuy, claimFeats, modsFor, newMeta, nextCost, type Meta } from '../src/sim/meta.ts';
 
-export type Style = 'balanced' | 'greedy' | 'turtle' | 'passive';
+export type Style = 'balanced' | 'greedy' | 'turtle' | 'novice' | 'passive';
 
 function rally(g: Game, targets: Point[]): void {
   if (g.rally.cooldown > 0) return;
@@ -23,18 +24,24 @@ function trainMixed(g: Game): boolean {
   return kinds.some((k) => g.trainTroop(k));
 }
 
-/** One decision per half second, close to the pace of a person. */
+/** One decision per half second is a quick player. The novice needs five times as long, never rallies and reacts late. */
 function decide(g: Game, style: Style): void {
   if (g.choosing) { g.chooseLandmark(style === 'turtle' ? 1 : 0); return; }
+  if (g.offer) {
+    const worth: Record<Rarity, number> = { common: 0, rare: 1, epic: 2 };
+    const value = (id: string) => worth[DECREES.find((d) => d.id === id)!.rarity];
+    g.chooseDecree(g.offer.reduce((best, id, i) => (value(id) > value(g.offer![best]) ? i : best), 0));
+    return;
+  }
   if (style === 'passive') return;
 
   const threat = g.enemies.length > 0;
   // One banner for each place in danger. The banners that are left double up.
-  const danger = threat ? g.enemies : g.next.eta < 9 ? g.next.groups : [];
+  const danger = threat ? g.enemies : g.next.eta < 9 && style !== 'novice' ? g.next.groups : [];
   const places = [...new Set(danger.map((it) => it.target))].map((i) => i < 0 ? { x: TC.x, y: TC.y + 80 } : SITES[i]);
   if (places.length) g.banners.forEach((_, i) => g.moveBanner(i, places[i % places.length]));
   if (g.chest) g.click(g.chest);
-  rally(g, threat || g.next.eta < 3 ? places : []);
+  if (style !== 'novice') rally(g, threat || g.next.eta < 3 ? places : []);
 
   const wantSoldiers = style === 'greedy' ? g.next.n * 0.5 : style === 'turtle' ? g.next.n * 1.8 : g.next.n * 1.1;
   if (g.troops.length < wantSoldiers && trainMixed(g)) return;
@@ -59,17 +66,14 @@ function decide(g: Game, style: Style): void {
 }
 
 export function playRun(meta: Meta, seed: number, style: Style): Game {
-  const g = new Game(modsFor(meta), meta, seed);
+  const g = new Game(modsFor(meta), meta, seed, meta.fury);
   for (let i = 0; !g.over && g.time < 1200; i++) {
-    if (i % 30 === 0) decide(g, style);
+    if (i % (style === 'novice' ? 150 : 30) === 0) decide(g, style);
     g.step(STEP);
     g.events.length = 0;
   }
-  meta.runs++;
-  meta.legacy += g.legacy;
-  meta.bestWave = Math.max(meta.bestWave, g.cleared);
-  meta.bestAge = Math.max(meta.bestAge, g.age);
-  if (g.over === 'victory') meta.wins++;
+  bank(meta, g);
+  claimFeats(meta, g);
   return g;
 }
 
@@ -83,18 +87,18 @@ export function spend(meta: Meta): string[] {
   }
 }
 
+/** `node tools/balance.ts [style] [runs]`. After each victory the bot raises the fury. */
 if (import.meta.main) {
-  for (const style of ['balanced', 'greedy', 'turtle', 'passive'] as Style[]) {
-    console.log(`\n== ${style} ==`);
-    const meta = newMeta();
-    for (let run = 1; run <= 40 && meta.wins === 0; run++) {
-      const g = playRun(meta, run * 7919, style);
-      const bought = spend(meta);
-      console.log(
-        `${String(run).padStart(2)}  ${Math.round(g.time)}s`.padEnd(10),
-        `asalto ${g.cleared}`.padEnd(10), `edad ${g.age}`, `ald ${g.villagers.length}`.padEnd(7), `tropas ${g.troops.length}`.padEnd(7),
-        `+${g.legacy}`.padEnd(5), `${(g.legacy / g.time * 60).toFixed(1)}/min`.padEnd(9), g.over ?? 'SIN FIN', '|', bought.join(', '),
-      );
-    }
+  const [style = 'balanced', runs = '20'] = process.argv.slice(2);
+  const meta = newMeta();
+  let minutes = 0;
+  for (let run = 1; run <= Number(runs); run++) {
+    const g = playRun(meta, run * 7919, style as Style), bought = spend(meta);
+    minutes += seconds(g.time) / 60;
+    console.log(
+      `${style} ${String(run).padStart(2)}`, `${minutes.toFixed(0)} min`.padStart(7), `fury ${g.fury}`, `raid ${g.cleared}`.padEnd(8), `age ${g.age}`, `vil ${g.villagers.length}`.padEnd(6), `army ${g.troops.length}`.padEnd(8),
+      `+${g.legacy}`.padEnd(5), g.over ?? 'NO END', '|', bought.join(', '),
+    );
+    if (g.over === 'victory') meta.fury = meta.maxFury;
   }
 }

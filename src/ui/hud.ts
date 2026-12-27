@@ -2,6 +2,7 @@ import { t } from '../language.ts';
 import { perSecond, seconds } from '../clock.ts';
 import { AGES, FORGE, MAP, RALLY, RESOURCES, RESOURCE_NAME, SITES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVES, WAVE_NAME, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
+import { landscapeMap, type View } from '../render/view.ts';
 import { icon, type SpriteName } from '../render/sprites.ts';
 import { $, decimal, format, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
 import { canFill } from './fullscreen.ts';
@@ -25,7 +26,8 @@ export interface Action {
   run: (g: Game) => boolean;
 }
 
-const SIGN_AT = SITES.map((s) => ({ x: s.x, y: s.y + (s.rich ? 48 : s.y > TC.y ? 30 : 40) }));
+const SIGN_AT = landscapeMap.signs;
+const SHORT_SITES = [t('Huerto', 'Field'), t('Arboleda', 'Grove'), t('Filón', 'Seam'), t('Pradera', 'Meadow'), t('Bosque', 'Forest'), t('Veta', 'Lode')];
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
@@ -98,6 +100,8 @@ export class Hud {
   private readonly selectors: HTMLElement[] = [];
   private readonly entries: HTMLElement[];
   private readonly seen: Record<Resource, number> = { food: 0, wood: 0, gold: 0 };
+  private wave?: Game['next'];
+  private placement = '';
   private wasReady: boolean[] = [];
 
   constructor(on: HudHandlers) {
@@ -118,7 +122,7 @@ export class Hud {
       <div class="track">${Array.from({ length: WAVES.last }, (_, i) => `<i>${i === WAVES.last - 1 ? icon('skull', 2) : ''}</i>`).join('')}</div>
       <div class="raid-main"><b id="eta"></b><div><strong id="wave-title"></strong><span id="wave-who"></span></div>
       <button id="call" class="btn"><span>${t('Adelantar', 'Call early')}</span><span class="cost" id="call-gold"></span><kbd>V</kbd></button></div>`;
-    setTip($('#call'), () => t('<b>Adelantar el asalto</b>Viene ya mismo, y el tiempo que ahorras se te paga en oro.', '<b>Call early</b>Start the raid now. Earn gold for the time you save.'));
+    setTip($('#call'), () => t('<b>Adelantar el asalto</b>Viene ya mismo, y el tiempo que ahorras se te paga en oro. No puedes si ya hay dos asaltos en el mapa.', '<b>Call early</b>Start the raid now. Earn gold for the time you save. You cannot call with two raids on the map.'));
     $('#corner').innerHTML = `
       <div class="legacy">${icon('legacy', 3)}<b id="run-legacy"></b></div>
       <button id="auto" class="btn" hidden></button>
@@ -226,9 +230,8 @@ export class Hud {
     }
     $('#stock').insertAdjacentHTML('beforeend', `<div id="health" class="panel">${icon('town-0', 1)}<span></span></div>`);
     const orders = $('.orders');
-    const idle = $('.idle');
-    idle.removeAttribute('style');
-    $('#hud').append(orders, idle);
+    $('.idle').removeAttribute('style');
+    $('#hud').append(orders);
     orders.append($('#call'));
     orders.insertAdjacentHTML('beforeend', `<div id="flags">${Array.from({ length: AGES.length + 1 }, (_, i) =>
       `<button class="btn" aria-label="${t(`Estandarte ${i + 1}`, `Banner ${i + 1}`)}">${icon('flag', 1)}${i + 1}</button>`).join('')}</div>`);
@@ -248,8 +251,6 @@ export class Hud {
       marker.className = 'marker';
       marker.dataset.marker = String(i);
       marker.setAttribute('aria-label', s.name);
-      marker.style.left = sign.style.left;
-      marker.style.top = sign.style.top;
       marker.innerHTML = `<span>${icon(RESOURCE_ICON[s.resource])}<b></b></span>`;
       $('#map-ui').append(marker);
       this.markers.push(marker);
@@ -265,12 +266,55 @@ export class Hud {
     });
   }
 
-  place(view: { k: number; x: number; y: number }): void {
+  place(view: View, g: Game): void {
     const transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
     const el = $('#map-ui');
     // The signs stay readable when the map gets small.
     setVar(el, '--s', String(touch ? 1 / view.k : Math.max(1, 0.98 / view.k)));
     if (el.style.transform !== transform) el.style.transform = transform;
+    if (!touch) return;
+    const { map, k, x, y, width, height } = view;
+    const idle = $('.idle'), hint = $('#hint');
+    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent].join();
+    if (this.placement === key) return;
+    this.placement = key;
+    el.style.width = `${map.w}px`;
+    el.style.height = `${map.h}px`;
+    const occupied: { x: number; y: number; w: number; h: number }[] = [];
+    // Work in CSS pixels here. The markers and warnings keep their size at any zoom.
+    const place = (node: HTMLElement, cx: number, cy: number) => {
+      node.style.left = `${(cx - x) / k}px`;
+      node.style.top = `${(cy - y) / k}px`;
+      occupied.push({ x: cx, y: cy, w: node.offsetWidth, h: node.offsetHeight });
+    };
+    this.markers.forEach((m, i) => {
+      const sign = view.marker(i);
+      place(m, x + sign.x * k, y + sign.y * k);
+    });
+    // Leave room for the tall silhouettes at the edge of a cropped field.
+    for (const p of map.towers) occupied.push({ x: x + p.x * k, y: y + (p.y - 36) * k, w: 54 * k, h: 110 * k });
+    if (!idle.hidden) place(idle, map.tall ? width * 0.26 : width / 2, height - 24);
+    else if (!hint.hidden) occupied.push({ x: map.tall ? width * 0.26 : width / 2, y: height - hint.offsetHeight / 2, w: hint.offsetWidth, h: hint.offsetHeight });
+    this.entries.forEach((node, i) => {
+      if (node.hidden) return;
+      const from = map.project(g.next.groups[i]);
+      const w = node.offsetWidth, h = node.offsetHeight;
+      const cx = x + from.x * k, cy = y + from.y * k;
+      const left = w / 2 + 2, top = h / 2 + 2;
+      // Find the closest free spot along the field edges, even when two groups enter together.
+      let best = Infinity, px = left, py = top;
+      const tryAt = (a: number, b: number) => {
+        const d = (a - cx) ** 2 + (b - cy) ** 2;
+        if (d >= best || occupied.some(r => Math.abs(r.x - a) < (r.w + w) / 2 + 2 && Math.abs(r.y - b) < (r.h + h) / 2 + 2)) return;
+        best = d;
+        px = a;
+        py = b;
+      };
+      tryAt(Math.max(left, Math.min(width - left, cx)), Math.max(top, Math.min(height - top, cy)));
+      for (let a = left; a <= width - left; a += 4) { tryAt(a, top); tryAt(a, height - top); }
+      for (let b = top; b <= height - top; b += 4) { tryAt(left, b); tryAt(width - left, b); }
+      place(node, px, py);
+    });
   }
 
   setFull(on: boolean): void { if (canFill) setClass($('#full'), 'on', on); }
@@ -310,6 +354,7 @@ export class Hud {
       setText($('small', b), a.note(g));
       setHtml($('i', b), cost && !locked ? costHtml(cost, g) : locked ? icon('lock', 2) : '');
       setHtml($('.art', b), a.art(g));
+      if (touch) setClass(b, 'dense', !!cost && Object.keys(cost).length > 1 && Object.values(cost).some(n => n >= 1000));
       setClass(b, 'locked', locked);
       setClass(b, 'ready', ready);
       setClass(b, 'done', cost === null);
@@ -318,55 +363,70 @@ export class Hud {
       if (!touch && ready && !this.wasReady[i]) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
       this.wasReady[i] = ready;
     });
-    setText($('#bell span'), g.bell ? t('A trabajar', 'Go to work') : t('Refugiar', 'Shelter'));
+    setText($('#bell span'), g.bell && touch ? t('Salir', 'Leave') : g.bell ? t('A trabajar', 'Go to work') : t('Refugiar', 'Shelter'));
     setClass($('#bell'), 'on', g.bell);
     const rally = $<HTMLButtonElement>('#rally'), left = g.rally.cooldown;
     if (rally.disabled !== (left > 0)) rally.disabled = left > 0;
     setClass(rally, 'on', state.armed);
     setVar(rally, '--charge', percent(1 - left / g.mods.rallyCooldown));
     const cooldown = Math.ceil(seconds(left, state.speed));
-    setText($('span', rally), left > 0 ? t(`Arenga ${cooldown} s`, `Rally ${cooldown} s`) : t('Arenga', 'Rally'));
+    setText($('span', rally), left > 0 && touch ? `${cooldown} s` : left > 0 ? t(`Arenga ${cooldown} s`, `Rally ${cooldown} s`) : t('Arenga', 'Rally'));
     setText($('#freeze span'), state.frozen ? t('Seguir', 'Resume') : t('Parar', 'Freeze'));
     setClass($('#freeze'), 'on', state.frozen);
     const idle = $('.idle');
-    idle.hidden = g.idle === 0 || g.bell;
-    setText(idle, t(`${g.idle} sin trabajo. Enviar a ${SITES[g.gatherSite].name}`, `${g.idle} idle. Send to ${SITES[g.gatherSite].name}`));
+    idle.hidden = g.idle === 0 || g.bell || (touch && (state.armed || state.placing >= 0));
+    setText(idle, touch ? t(`Enviar ${g.idle} a ${SHORT_SITES[g.gatherSite]}`, `Send ${g.idle} to ${SHORT_SITES[g.gatherSite]}`) : t(`${g.idle} sin trabajo. Enviar a ${SITES[g.gatherSite].name}`, `${g.idle} idle. Send to ${SITES[g.gatherSite].name}`));
     this.updateSigns(g);
   }
 
   private updateRaid(g: Game, speed: number): void {
     const { next } = g, done = next.n > WAVES.last;
+    const eta = Math.ceil(seconds(next.eta, speed));
+    setClass($('#raid'), 'urgent', !done && next.eta < 7);
+    // With a full map the button waits, and a dead button without a reason would look broken.
+    setClass($('#call'), 'off', !g.canCall);
+    setHtml($('#call-gold'), `${icon('coin', 2)}+${g.callBonus}`);
+    setText($('#eta'), done ? '!' : touch ? `${eta}s` : String(eta));
+    if (this.wave === next) return;
+    this.wave = next;
+    this.placement = '';
     document.querySelectorAll<HTMLElement>('.track i').forEach((el, i) => {
       setClass(el, 'past', i < next.n - 1);
       setClass(el, 'now', i === next.n - 1);
     });
-    setText($('#eta'), done ? '!' : String(Math.ceil(seconds(next.eta, speed))));
-    setText($('#wave-title'), done ? t('Último asalto', 'Final raid') : t(`Asalto ${next.n}. ${WAVE_NAME[next.kind]}`, `Raid ${next.n}. ${WAVE_NAME[next.kind]}`));
-    const total = { raider: 0, ram: 0, khan: 0 };
-    for (const it of next.groups) { total.raider += it.raiders; total.ram += it.rams; total.khan += it.khan; }
-    const where = [...new Set(next.groups.map((it) => (it.target < 0 ? t('el castillo', 'the castle') : SITES[it.target].name)))];
-    const target = where.length > 2
+    setText($('#wave-title'), touch && !done ? t(`Asalto ${next.n}`, `Raid ${next.n}`) : done ? t('Último asalto', 'Final raid') : t(`Asalto ${next.n}. ${WAVE_NAME[next.kind]}`, `Raid ${next.n}. ${WAVE_NAME[next.kind]}`));
+    const compact = touch && next.groups.length > 1;
+    const where = [...new Set(next.groups.map(({ target }) => {
+      if (target < 0) return compact ? t('Castillo', 'Castle') : t('el castillo', 'the castle');
+      return compact ? SHORT_SITES[target] : SITES[target].name;
+    }))];
+    const target = touch && where.length > 1 ? where.join(' · ') : where.length > 2
       ? t(`Hacia ${where.length} sitios a la vez`, `Attacking ${where.length} sites at once`)
       : t(`Hacia ${where.join(' y ')}`, `Heading for ${where.join(' and ')}`);
-    setText($('#wave-who'), done ? t('Aguanta hasta que caiga el Kan', 'Hold out until the Khan falls') : target);
-    setClass($('#raid'), 'urgent', !done && next.eta < 7);
+    setText($('#wave-who'), done && touch ? t('Derrota al Kan', 'Defeat the Khan') : done ? t('Aguanta hasta que caiga el Kan', 'Hold out until the Khan falls') : target);
     $('#call').hidden = done;
-    setHtml($('#call-gold'), `${icon('coin', 2)}+${g.callBonus}`);
-    // The hint is at the top with a mouse and at the bottom with touch. It changes sides when it would cover a warning.
+    // On desktop the hint changes sides to avoid a warning.
     const covers = (top: boolean) => !done && next.groups.some((it) => (top ? it.y < 48 : it.y > MAP.h - 34) && Math.abs(it.x - MAP.w / 2) < 480);
-    setClass($('#hint'), 'flip', covers(!touch) && !covers(touch));
+    if (!touch) setClass($('#hint'), 'flip', covers(true) && !covers(false));
     this.entries.forEach((el, i) => {
       const group = next.groups[i];
       el.hidden = done || !group;
       if (!group) return;
-      const units: [SpriteName, number][] = [['raider', group.raiders], ['ram', group.rams], ['khan', group.khan]];
+      const units = Object.entries(group.units);
       setHtml(el, units.filter(([, n]) => n > 0).map(([name, n]) => `<span>${icon(name, 1)}<b>${n}</b></span>`).join(''));
-      const y = Math.min(MAP.h - 34, Math.max(48, group.y));
+      if (touch) return;
+      let y = Math.min(MAP.h - 34, Math.max(48, group.y));
       let x = Math.min(MAP.w - 52, Math.max(52, group.x));
       // The warning must not cover a sign, so it moves to the side of it.
       const sign = SIGN_AT.find((at) => Math.abs(x - at.x) < 150 && y > at.y - 20 && y < at.y + 70);
       if (sign) x = sign.x + (x > sign.x ? 150 : -150);
-      el.style.left = `${x}px`;
+      // A late raid can include three kinds of enemies in the same warning.
+      const edge = Math.max(52, Math.ceil(el.offsetWidth * 0.62));
+      if (edge > 80 && (x < edge || x > MAP.w - edge)) {
+        const near = SIGN_AT.find(at => Math.abs(at.x - x) < edge * 2 && Math.abs(y - at.y) < 70);
+        if (near) y = near.y - 78;
+      }
+      el.style.left = `${Math.max(edge, Math.min(MAP.w - edge, x))}px`;
       el.style.top = `${y}px`;
     });
   }
@@ -385,7 +445,10 @@ export class Hud {
         setClass(marker, 'chosen', g.gatherSite === i);
         setClass(marker, 'exposed', threat && guards === 0);
       }
-      setText($('.state', p), threat ? defence : tower ? t(`Torre de nivel ${tower.level}`, `Level ${tower.level} tower`) : s.rich ? t('Rico y sin protección', 'Rich, exposed') : t('Modesto y protegido', 'Modest, protected'));
+      const status = touch
+        ? s.rich ? t('Rico, expuesto', 'Rich, exposed') : t('Protegido', 'Protected')
+        : s.rich ? t('Rico y sin protección', 'Rich, exposed') : t('Modesto y protegido', 'Modest, protected');
+      setText($('.state', p), threat ? defence : tower ? t(`Torre de nivel ${tower.level}`, `Level ${tower.level} tower`) : status);
       setText($('.sum', p), threat ? defence : `${n > 0 ? `+${decimal(one * n)}/s` : t('Vacío', 'Empty')} · ${n}/${g.slots(i)}`);
       setClass(p, 'busy', n > 0);
       setClass(p, 'threat', threat);

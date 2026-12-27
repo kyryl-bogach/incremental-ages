@@ -1,0 +1,80 @@
+/* The decree offer, the feats and the fury of the horde. The other screens are in style.css. */
+.decrees h2 { font-size: clamp(48px, 7vw, 92px); }
+.decrees .choices { grid-template-columns: repeat(3, minmax(0, 290px)); }
+.decrees .choice { grid-template-rows: auto 64px auto 1fr; animation: deal .3s calc(var(--i) * 70ms) backwards; }
+@keyframes deal { from { opacity: 0; translate: 0 40px; } }
+.decrees .choice > .icon { height: 56px; width: auto; max-width: 90px; object-fit: contain; align-self: center; }
+.rarity { justify-self: stretch; margin: -8px -10px 0; padding: 1px 0 3px; font-style: normal; font-size: 20px; line-height: 22px; background: #cdb88f; }
+.rare .rarity { background: #2b4f9e; color: #e6f0ff; }
+.epic .rarity { background: #7a2f8f; color: #ffe9ff; }
+
+.fury { display: flex; align-items: center; gap: 10px; font-size: 21px; line-height: 21px; }
+.fury .btn { width: 48px; min-height: 46px; padding: 0; font-size: 28px; }
+.fury .btn:disabled { opacity: .4; cursor: default; }
+.fury > div { display: grid; min-width: 210px; }
+.fury b { display: flex; align-items: center; gap: 8px; font-size: 25px; line-height: 25px; font-weight: 400; color: var(--gold); }
+.fury small { font-size: 18px; line-height: 19px; color: var(--soft); }
+
+.feats { width: min(980px, 100%); max-height: 100%; grid-template-rows: auto minmax(0, 1fr) auto; }
+.feats header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.feats header span { font-size: 24px; color: var(--soft); }
+.feats ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 6px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.feat { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 62px; padding: 5px 10px 5px 6px; background: var(--night); font-size: 19px; line-height: 19px; color: var(--soft); }
+.feat > .icon { justify-self: center; max-width: 46px; max-height: 46px; object-fit: contain; }
+.feat:not(.done) > .icon { filter: brightness(.35) saturate(0); }
+.feat b { display: block; font-size: 22px; line-height: 21px; font-weight: 400; color: var(--bone); }
+.feat .cost { color: var(--gold); font-size: 22px; }
+.feat.done { background: #5a4416; color: #f0dcae; }
+.feat.done b { color: var(--gold); }
+.feat.done .cost { opacity: .6; }
+
+.taken { display: flex; flex-wrap: wrap; gap: 6px; font-size: 19px; line-height: 20px; }
+.taken span { padding: 3px 8px; background: var(--night); }
+.news { display: grid; gap: 6px; }
+.news p { display: flex; align-items: center; gap: 10px; font-size: 22px; line-height: 23px; color: var(--gold); }
+.news .icon { max-width: 34px; max-height: 34px; object-fit: contain; }
+.news .cost { margin-left: auto; }
+
+#toast { position: fixed; z-index: 24; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 98px); translate: -50% 0; max-width: 94vw; display: flex; align-items: center; gap: 10px; padding: 0 6px; pointer-events: none; border: 9px solid transparent; border-image: var(--f-ready) 9 fill / 9px; color: var(--ink); font-size: 22px; line-height: 22px; white-space: nowrap; animation: toast 3.2s both; }
+#toast .icon { max-width: 30px; max-height: 30px; object-fit: contain; }
+@keyframes toast { 0% { opacity: 0; translate: -50% -30px; } 8%, 88% { opacity: 1; translate: -50% 0; } 100% { opacity: 0; } }
+
+.touch {
+  .fury { gap: 6px; }
+  .fury > div { min-width: 0; }
+  .fury b { font-size: 21px; line-height: 21px; }
+  .fury small { font-size: 16px; line-height: 16px; }
+  .decrees .choices { width: 100%; }
+  .decrees .choice { grid-template-rows: auto 44px auto 1fr; gap: 5px; }
+  .decrees .choice > .icon { height: 42px; }
+  .rarity { margin: -4px -4px 0; font-size: 17px; line-height: 17px; }
+  .feats { max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); padding: 6px; }
+  /* The way out stays in view while the list scrolls. */
+  .result .buttons { position: sticky; bottom: 0; padding: 4px 0; background: var(--deep); }
+  .feat { min-height: 54px; font-size: 17px; line-height: 17px; }
+  .feat b { font-size: 20px; line-height: 19px; }
+  .taken, .news p { font-size: 18px; line-height: 18px; }
+  #toast { top: calc(env(safe-area-inset-top, 0px) + 52px); border-width: 6px; border-image-width: 6px; font-size: 18px; line-height: 18px; }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    .title { gap: 10px; padding: 10px 18px; }
+    .title h1 { font-size: 64px; white-space: nowrap; }
+  }
+  @media (orientation: portrait) {
+    /* A row is easier to read and to reach with the thumb than a narrow column. */
+    .decrees .choices { grid-template-columns: 1fr; }
+    .decrees .choice { grid-template: auto auto 1fr / 64px minmax(0, 1fr); gap: 3px 10px; justify-items: start; text-align: left; min-height: 116px; align-items: center; }
+    .decrees .choice > .icon { grid-area: 2 / 1 / span 2; justify-self: center; height: 52px; max-width: 60px; }
+    .decrees .choice > :is(b, span) { grid-column: 2; text-wrap: pretty; }
+    .decrees .choice > span { align-self: start; }
+    .rarity { grid-column: 1 / -1; padding: 1px 8px 3px; }
+    .tree header { flex-wrap: wrap; }
+    .tree header .fury { order: 1; width: 100%; justify-content: center; }
+    .tree header .fury .btn { margin: 0; flex: none; }
+    .sheet .btn { flex: 1 1 auto; }
+    #settings .btn { flex: none; }
+  }
+}
+/* The numbers of a decree that pays at once. */
+.choice .gift { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; font-size: 24px; }
+.choice .gift .icon { max-height: 30px; }

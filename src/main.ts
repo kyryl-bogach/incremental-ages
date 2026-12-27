@@ -4,60 +4,87 @@ import '@fontsource/jersey-20';
 import 'pixi.js/unsafe-eval';
 import { Application } from 'pixi.js';
 import './ui/style.css';
-import { playBuy, playClick, playEvent, playVictory, setMusic, setMuted, unlockAudio } from './audio.ts';
+import { playBuy, playClick, playEvent, playFeat, playVictory, setMusic, setMuted, unlockAudio } from './audio.ts';
 import { LANGUAGE, t } from './language.ts';
 import { PACE } from './clock.ts';
+import { read, remove, write } from './store.ts';
+import { portrait } from './render/view.ts';
 import { FONT, Scene } from './render/scene.ts';
 import { cursor } from './render/sprites.ts';
-import { SITES } from './sim/data.ts';
+import { AGES, SITES } from './sim/data.ts';
+import type { Feat } from './sim/feats.ts';
 import { Game, STEP, type GameEvent, type Point } from './sim/game.ts';
-import { levelOf, modsFor, newMeta, parseMeta, type Meta } from './sim/meta.ts';
+import { bank, claimFeats, levelOf, modsFor, newMeta, parseMeta, type Meta } from './sim/meta.ts';
 import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
 import { fillScreen, isFull, toggleFull } from './ui/fullscreen.ts';
 import { ACTIONS, Hud } from './ui/hud.ts';
 import { createHints, type Progress } from './ui/hints.ts';
-import { hideScreen, showLandmarks, showPause, showResults, showTitle, showTree } from './ui/screens.ts';
+import { buzz, keepAwake, keepOffline } from './ui/phone.ts';
+import { hideScreen, offerReady, showDecrees, showElsewhere, showFeats, showLandmarks, showPause, showResults, showTitle, showTree, toast, type Outcome } from './ui/screens.ts';
 
 document.documentElement.lang = LANGUAGE;
-$('#rotate').innerHTML = `<div class="sheet"><h2>${t('Partida en pausa', 'Game paused')}</h2>${t('Gira el móvil para jugar en horizontal.', 'Turn your phone sideways to play.')}</div>`;
 
 const SAVE = 'incremental-ages.save';
 const MUTE = 'incremental-ages.muted';
 const MUSIC = 'incremental-ages.music';
 const SPEED = 'incremental-ages.speed';
+const RUN = 'incremental-ages.run';
 
 function load(): Meta {
-  const text = localStorage.getItem(SAVE) ?? localStorage.getItem('frontera.save'); // The first name of the game.
+  const text = read(SAVE) ?? read('frontera.save'); // The first name of the game.
   if (text === null) return newMeta();
   const meta = parseMeta(text);
   if (meta) return meta;
   // Keep the text of a broken save, so the next save does not destroy it.
-  localStorage.setItem(`${SAVE}.broken`, text);
+  write(`${SAVE}.broken`, text);
   console.warn('The save is not valid. A copy is in', `${SAVE}.broken`);
   return newMeta();
 }
 
 const meta = load();
-const save = () => localStorage.setItem(SAVE, JSON.stringify(meta));
+/** Another tab plays now, and this one must not write over its progress. */
+let stale = false;
+const save = () => { if (!stale) write(SAVE, JSON.stringify(meta)); };
+
+/** A run with its real time. The name tells if it already paid. */
+interface Open { id: string; game: Game; elapsed: number }
+
+/** The run that the player left open. */
+function loadRun(): Open | null {
+  try {
+    const { id, run, elapsed } = JSON.parse(read(RUN) ?? 'null') as { id: string; run: string; elapsed: number };
+    const game = id && id !== meta.lastRun ? Game.load(run) : null;
+    return game && { id, game, elapsed: Number.isFinite(elapsed) ? elapsed : 0 };
+  } catch {
+    return null;
+  }
+}
+let waiting = loadRun();
 
 type Mode = 'title' | 'run' | 'paused' | 'ending' | 'menu';
 let mode: Mode = 'title';
 /** The tactical pause stops the clock and still accepts orders. */
 let frozen = false;
 let game: Game;
+let runId = '';
+let outcome: Outcome | null = null;
 let hint = createHints();
 let progress: Progress = { rallied: false, moved: false };
 let endIn = 0;
 let debt = 0;
 let elapsed = 0;
-let speed = localStorage.getItem(SPEED) === '1.5' ? 1.5 : 1;
-const portrait = matchMedia('(orientation: portrait)');
-const needsRotation = () => touch && portrait.matches && mode === 'run' && !game.choosing;
+/** The fastest speed is a reward for the first victory. */
+const speeds = () => (meta.wins > 0 ? [1, 1.5, 2] : [1, 1.5]);
+let speed = Number(read(SPEED));
+if (!speeds().includes(speed)) speed = 1;
+let feats: Feat[] = [];
+let checkIn = 0;
+let saveIn = 0;
 let armed = false;
 let rallyTarget: Point | null = null;
-let muted = localStorage.getItem(MUTE) === '1';
-let music = localStorage.getItem(MUSIC) !== '0';
+let muted = read(MUTE) === '1';
+let music = read(MUSIC) !== '0';
 let bannerLeft = 0;
 /** The banner that the next click on the map moves, or -1. */
 let placing = -1;
@@ -73,7 +100,14 @@ await Promise.all([document.fonts.load(`24px '${FONT}'`), document.fonts.load("2
 const app = new Application();
 await app.init({ resizeTo: $('#stage'), background: '#1f4a3a', antialias: false, autoDensity: true, resolution: touch ? Math.min(1.5, devicePixelRatio) : devicePixelRatio });
 $('#stage').append(app.canvas);
-if (touch) app.ticker.maxFPS = 30;
+// A steady 30 looks better on a slow phone than a 60 that jumps, and it saves battery.
+let slow = 0;
+if (touch) app.ticker.maxFPS = 60;
+function easePace(ms: number): void {
+  if (!touch || app.ticker.maxFPS !== 60 || mode !== 'run') return;
+  slow = Math.max(0, slow + (ms > 22 ? 1 : -1));
+  if (slow > 90) app.ticker.maxFPS = 30;
+}
 if (document.hidden) app.stop();
 const scene = new Scene(app, touch);
 // Pixi follows only the window, and the bars around the stage also change its size.
@@ -93,8 +127,9 @@ function announce(text: string, kind = ''): void {
 
 const act = (run: (g: Game) => boolean): void => {
   if (mode !== 'run') return;
-  playClick(run(game));
-  if (game.choosing) openLandmarks();
+  const done = run(game);
+  playClick(done);
+  if (done) buzz(8);
 };
 
 const hud = new Hud({
@@ -111,8 +146,8 @@ const hud = new Hud({
     playClick(true);
   },
   speed: () => {
-    speed = speed === 1 ? 1.5 : 1;
-    localStorage.setItem(SPEED, String(speed));
+    speed = speeds()[(speeds().indexOf(speed) + 1) % speeds().length];
+    write(SPEED, String(speed));
     playClick(true);
   },
   ghost: (site, what) => { scene.ghost = what ? { site, what } : null; },
@@ -138,29 +173,37 @@ function nextBanner(): void {
 
 function toggleMute(): void {
   muted = !muted;
-  localStorage.setItem(MUTE, muted ? '1' : '0');
+  write(MUTE, muted ? '1' : '0');
   setMuted(muted);
   hud.setMuted(muted);
 }
 
 function toggleMusic(): void {
   music = !music;
-  localStorage.setItem(MUSIC, music ? '1' : '0');
+  write(MUSIC, music ? '1' : '0');
   setMusic(music);
   hud.setMusic(music);
 }
 
 function newGame(): Game {
   const seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 2 ** 31);
-  return new Game(modsFor(meta), { bestWave: meta.bestWave, bestAge: meta.bestAge }, seed);
+  return new Game(modsFor(meta), meta, seed, meta.fury);
 }
 
 function start(): void {
+  // A new run closes the old one, and its Legacy is not lost.
+  if (waiting) settle(waiting);
+  play({ id: `${Date.now()}-${Math.random()}`, game: newGame(), elapsed: 0 });
+}
+
+function play(run: Open): void {
   void fillScreen();
+  void keepAwake(true);
   hideScreen();
   scene.reset();
   hud.selectSite(-1);
-  game = newGame();
+  waiting = null;
+  ({ id: runId, game } = run);
   hint = createHints();
   progress = { rallied: false, moved: false };
   frozen = false;
@@ -168,58 +211,109 @@ function start(): void {
   drag = null;
   scene.close = false;
   scene.ghost = null;
-  debt = elapsed = 0;
+  debt = 0;
+  elapsed = run.elapsed;
+  feats = [];
   armed = false;
   mode = 'run';
   document.body.classList.add('playing');
+  saveRun();
+}
+
+/** A phone can close a hidden page without a warning, so the run is always on the disk. */
+function saveRun(): void {
+  if (stale || (mode !== 'run' && mode !== 'paused') || game.over) return;
+  saveIn = 10;
+  write(RUN, JSON.stringify({ id: runId, run: game.save(), elapsed }));
 }
 
 function pause(): void {
-  if (mode !== 'run' || game.choosing) return;
+  if (mode !== 'run' || game.stopped) return;
   drag = null;
   mode = 'paused';
-  showPause({ resume: () => { void fillScreen(); hideScreen(); mode = 'run'; }, surrender: () => { hideScreen(); game.over = 'defeat'; finish(); } });
+  showPause(game, { resume, surrender: () => { hideScreen(); game.over = 'defeat'; end(); finish(); } });
 }
 
-function openLandmarks(): void {
-  showLandmarks(game, (i) => { game.chooseLandmark(i); hideScreen(); });
+function resume(): void {
+  void fillScreen();
+  void keepAwake(true);
+  hideScreen();
+  mode = 'run';
 }
 
-/** Moves the result of the run into the permanent progress. */
-function bank(): number {
-  const previousBest = meta.bestWave;
-  meta.runs++;
-  meta.legacy += game.legacy;
-  meta.bestWave = Math.max(meta.bestWave, game.cleared);
-  meta.bestAge = Math.max(meta.bestAge, game.age);
-  if (game.over === 'victory') meta.wins++;
+/** Shows the choice that stops the clock. */
+function openChoice(): void {
+  armed = false;
+  placing = -1;
+  drag = null;
+  if (game.choosing) showLandmarks(game, chooseLandmark);
+  else showDecrees(game, { choose: chooseDecree, reroll });
+}
+function chooseLandmark(i: 0 | 1): void { if (game.chooseLandmark(i)) hideScreen(); }
+function chooseDecree(i: number): void { if (game.chooseDecree(i)) { hideScreen(); buzz(20); } }
+function reroll(): void { playClick(game.reroll()); openChoice(); }
+
+function checkFeats(): Feat[] {
+  const done = claimFeats(meta, game);
+  if (done.length === 0) return done;
   save();
-  return previousBest;
+  feats.push(...done);
+  playFeat();
+  return done;
+}
+
+/** Pays a run that ends. It happens at once, because a phone can close the page during the last animation. */
+function settle(run: Open): Outcome {
+  const done = claimFeats(meta, run.game), previousBest = meta.bestWave, { maxFury } = meta;
+  bank(meta, run.game);
+  meta.lastRun = run.id;
+  // The next goal is the new level of fury, so it is ready to play.
+  const fury = meta.maxFury > maxFury;
+  if (fury) meta.fury = meta.maxFury;
+  save();
+  if (!stale) remove(RUN);
+  return { previousBest, elapsed: run.elapsed, feats: done, fury };
+}
+
+function end(): void {
+  mode = 'ending';
+  endIn = 1.7;
+  outcome = settle({ id: runId, game, elapsed });
+  outcome.feats.unshift(...feats);
 }
 
 function finish(): void {
   mode = 'menu';
   document.body.classList.remove('playing');
-  const previousBest = bank();
-  showResults(game, meta, previousBest, elapsed, { play: start, tree: openTree });
+  void keepAwake(false);
+  const results = () => showResults(game, meta, outcome!, { play: start, tree: openTree, feats: () => showFeats(meta, results), changed: save });
+  results();
+}
+
+function openTitle(): void {
+  mode = 'title';
+  const run = waiting;
+  showTitle(meta, run && run.game.raid, { play: start, tree: openTree, feats: () => showFeats(meta, openTitle), changed: save, resume: run && (() => play(run)) });
 }
 
 function openTree(): void {
   mode = 'menu';
-  showTree(meta, { play: start, bought: (node) => { save(); playBuy(levelOf(meta, node.id)); } });
+  showTree(meta, { play: waiting ? openTitle : start, back: waiting !== null, changed: save, bought: (node) => { save(); playBuy(levelOf(meta, node.id)); buzz(12); } });
 }
 
 function react(e: GameEvent): void {
   scene.handle(e);
   playEvent(e);
+  if (e.type === 'wave') buzz([40, 60, 40]);
+  else if (e.type === 'tcHit' || e.type === 'destroyed') buzz(35);
+  else if (e.type === 'over') buzz([80, 60, 160]);
   if (e.type === 'wave') announce(t(`Asalto ${e.n}`, `Raid ${e.n}`), 'danger');
   else if (e.type === 'cleared') announce(t(`Asalto ${e.n} superado`, `Raid ${e.n} cleared`), 'good');
   else if (e.type === 'frenzy') announce(t('¡Frenesí!', 'Frenzy!'), 'frenzy');
   else if (e.type === 'phoenix') announce(t('El fénix renace', 'The phoenix rises'), 'frenzy');
-  else if (e.type === 'age') announce(game.landmarks.at(-1)!, 'good');
+  else if (e.type === 'age') announce(AGES[game.age - 1].landmarks[game.landmarks.at(-1)!].name, 'good');
   else if (e.type === 'over') {
-    mode = 'ending';
-    endIn = 1.7;
+    end();
     if (game.over === 'victory') playVictory();
   }
 }
@@ -238,6 +332,7 @@ function putBanner(i: number, p: Point): void {
 
 function installTouch(): void {
   const field = $('#field');
+  let active: number | null = null;
   const lift = 32;
   const destination = (e: PointerEvent) => {
     if (drag?.moved) return scene.toMap(e.clientX, e.clientY - lift);
@@ -250,16 +345,19 @@ function installTouch(): void {
   };
 
   field.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || mode !== 'run' || needsRotation() || game.choosing) return;
+    if (!e.isPrimary || mode !== 'run' || game.stopped) return;
+    if (e.target instanceof Element && e.target.closest('.idle')) return;
+    active = e.pointerId;
     field.setPointerCapture(e.pointerId);
     const p = scene.toMap(e.clientX, e.clientY);
     if (armed) { rallyTarget = destination(e); return; }
     if (placing >= 0) return;
     // The handle stays at least 48 CSS pixels wide, even on the smallest map.
-    const radius = 24 / scene.view.k;
+    const radius = 24 / scene.view.k, hand = scene.view.map.project(p);
     let banner = -1, nearest = Infinity;
     game.banners.forEach((b, i) => {
-      const dx = Math.abs(p.x - b.x - 18), dy = Math.abs(p.y - b.y + 31);
+      const at = scene.view.map.project(b);
+      const dx = Math.abs(hand.x - at.x - 18), dy = Math.abs(hand.y - at.y + 31);
       if (dx <= radius && dy <= Math.max(radius, 43) && dx + dy < nearest) {
         banner = i;
         nearest = dx + dy;
@@ -268,30 +366,39 @@ function installTouch(): void {
     if (banner >= 0) drag = { banner, x: e.clientX, y: e.clientY, moved: false };
   });
   field.addEventListener('pointermove', (e) => {
-    if (!field.hasPointerCapture(e.pointerId)) return;
+    if (e.pointerId !== active || !field.hasPointerCapture(e.pointerId)) return;
     if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       pointer = { x: e.clientX, y: e.clientY - lift };
     }
     if (armed) rallyTarget = destination(e);
   });
-  const cancel = () => { pointer = null; drag = null; };
-  field.addEventListener('pointercancel', cancel);
+  const cancel = () => { active = null; pointer = null; drag = null; };
+  field.addEventListener('pointercancel', (e) => { if (active === e.pointerId) cancel(); });
+  // A release after rotation belongs to the old field. Keep the banner selected for a fresh tap.
+  portrait.addEventListener('change', () => {
+    if (drag?.moved) placing = drag.banner;
+    cancel();
+  });
   field.addEventListener('pointerup', (e) => {
-    if (!field.hasPointerCapture(e.pointerId)) return;
+    if (e.pointerId !== active || !field.hasPointerCapture(e.pointerId)) return;
     const p = destination(e), moved = drag?.moved ? drag.banner : placing;
     cancel();
-    if (mode !== 'run' || needsRotation() || game.choosing) return;
+    if (mode !== 'run' || game.stopped) return;
     if (moved >= 0) { putBanner(moved, p); return; }
     if (armed) {
       rallyTarget = p;
       if (game.click(p) === 'rally') { progress.rallied = true; armed = false; }
       return;
     }
-    const at = scene.toMap(e.clientX, e.clientY);
-    if (game.chest && Math.hypot(at.x - game.chest.x, at.y - game.chest.y) * scene.view.k <= 24) {
-      game.click(game.chest);
-      return;
+    const site = SITES.findIndex((s) => s === p);
+    if (site >= 0) { hud.selectSite(site); return; }
+    if (game.chest) {
+      const chest = scene.view.chest(game.chest), at = scene.view.map.project(p);
+      if (Math.hypot(at.x - chest.x, at.y - chest.y) * scene.view.k <= 24) {
+        game.click(game.chest);
+        return;
+      }
     }
     // A tap on the resource itself also opens its marker.
     hud.selectSite(SITES.findIndex((s) => Math.hypot(p.x - s.x, p.y - s.y) * scene.view.k < 24));
@@ -339,15 +446,19 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (e.code === 'KeyM') { toggleMute(); return; }
   if (e.code === 'KeyN') { toggleMusic(); return; }
-  if (mode === 'paused') { if (e.code === 'Escape') { hideScreen(); mode = 'run'; } return; }
+  if (mode === 'paused') { if (e.code === 'Escape') resume(); return; }
   if (mode === 'menu') {
     // Enter on a focused upgrade buys it. Anywhere else it starts the next run.
-    if (e.code === 'Enter' && document.activeElement === document.body) start();
+    if (e.code === 'Enter' && document.activeElement === document.body) $('[data-go=play]').click();
     return;
   }
-  if (mode !== 'run' || needsRotation()) return;
-  if (game.choosing) {
-    if (e.code === 'Digit1' || e.code === 'Digit2') { game.chooseLandmark(e.code === 'Digit1' ? 0 : 1); hideScreen(); }
+  if (mode !== 'run') return;
+  if (game.stopped) {
+    const pick = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+    if (game.choosing) { if (pick === 0 || pick === 1) chooseLandmark(pick); }
+    else if (!offerReady()) return;
+    else if (pick >= 0) chooseDecree(pick);
+    else if (e.code === 'KeyR') reroll();
     return;
   }
   const action = ACTIONS.find((a) => a.code === e.code);
@@ -366,12 +477,19 @@ window.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pause(); app.stop(); }
+  if (document.hidden) { saveRun(); pause(); app.stop(); }
   else { app.resize(); app.start(); }
 });
-// A closed tab ends the run, and the player keeps the Legacy already earned.
-window.addEventListener('pagehide', () => {
-  if (mode === 'run' || mode === 'paused' || mode === 'ending') { mode = 'menu'; bank(); }
+window.addEventListener('pagehide', saveRun);
+// The browser tells only the other tabs about a change.
+window.addEventListener('storage', (e) => {
+  if (stale || (e.key !== SAVE && e.key !== RUN)) return;
+  stale = true;
+  mode = 'menu';
+  document.body.classList.remove('playing');
+  void keepAwake(false);
+  hideScreen();
+  showElsewhere();
 });
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
@@ -379,7 +497,7 @@ function orderHint(): string | null {
   if (armed) {
     if (!touch) return t('Haz clic dentro del círculo dorado para usar la Arenga. Esc para cancelar.', 'Click inside the gold circle to Rally. Press Esc to cancel.');
     return scene.preview
-      ? t('Toca el destino. Toca Arenga de nuevo para cancelar.', 'Tap a target. Tap Rally again to cancel.')
+      ? t('Toca el destino o Arenga para cancelar.', 'Tap a target or Rally to cancel.')
       : t('Apunta a un aldeano activo o a una tropa.', 'Aim at a working villager or a troop.');
   }
   if (placing >= 0) {
@@ -390,6 +508,7 @@ function orderHint(): string | null {
       `Banner ${n} of ${total}. Click where you want it to defend.${total > 1 ? ' Press G to switch banners.' : ''}`,
     );
   }
+  if (touch && frozen) return t('Tiempo detenido. Da órdenes.', 'Time frozen. Give orders.');
   return frozen ? t('Tiempo detenido. Da las órdenes que quieras.', 'Time is frozen. You can still give orders.') : null;
 }
 
@@ -398,14 +517,18 @@ function orderHint(): string | null {
 app.ticker.add((ticker) => {
   const dt = Math.min(0.1, ticker.deltaMS / 1000);
   const scaled = dt * PACE * speed;
-  const rotating = needsRotation();
-  if (touch) $('#rotate').hidden = !rotating;
-  if (mode === 'run' && !rotating && !frozen && !game.choosing) {
+  easePace(ticker.elapsedMS);
+  if (mode === 'run' && !frozen && !game.stopped) {
     elapsed += dt;
     for (debt += scaled; debt >= STEP; debt -= STEP) game.step();
   }
   for (const e of game.events.splice(0)) react(e);
   if (mode === 'ending' && (endIn -= dt) <= 0) finish();
+  if (mode === 'run') {
+    if (game.stopped && $('#screen').hidden) openChoice();
+    if ((checkIn -= dt) <= 0) { checkIn = 0.5; checkFeats().forEach(toast); }
+    if ((saveIn -= dt) <= 0) saveRun();
+  }
 
   const at = pointer && mode === 'run' ? scene.toMap(pointer.x, pointer.y) : null;
   const held = drag?.moved ? drag.banner : placing;
@@ -417,15 +540,15 @@ app.ticker.add((ticker) => {
   const shape = held >= 0 ? 'grabbing' : aim?.kind === 'banner' ? 'grab' : aim ? CURSORS[aim.kind] : armed ? 'crosshair' : '';
   if (app.canvas.dataset.shape !== shape) { app.canvas.dataset.shape = shape; app.canvas.style.cursor = shape; }
 
-  scene.draw(game, mode === 'paused' || rotating || frozen ? 0 : scaled, dt);
+  scene.draw(game, mode === 'paused' || game.stopped || frozen ? 0 : scaled, dt);
   hud.update(game, { frozen, armed, speed, placing });
-  hud.place(scene.view);
   updateTip();
 
-  const lesson = mode === 'run' && !frozen && !armed && held < 0 && !game.choosing && meta.runs === 0 ? hint(game, progress) : null;
+  const lesson = mode === 'run' && !frozen && !armed && held < 0 && !game.stopped && meta.runs === 0 ? hint(game, progress) : null;
   const text = orderHint() ?? lesson?.text ?? null;
   $('#hint').hidden = text === null;
   if (text !== null) setText($('#hint'), text);
+  hud.place(scene.view, game);
   const target = lesson?.target ? document.querySelector(lesson.target) : null;
   if (target !== pointed) { pointed?.classList.remove('pointed'); target?.classList.add('pointed'); pointed = target; }
   if (bannerLeft > 0 && (bannerLeft -= dt) <= 0) $('#banner').hidden = true;
@@ -436,8 +559,10 @@ hud.setMuted(muted);
 setMusic(music);
 hud.setMusic(music);
 document.addEventListener('fullscreenchange', () => hud.setFull(isFull()));
-game = newGame();
-showTitle(meta, { play: start, tree: openTree });
+// The town of the open run is the backdrop of the title.
+game = waiting?.game ?? newGame();
+openTitle();
+if (import.meta.env.PROD) void keepOffline();
 
 // For automatic checks in development. The build removes it.
-if (import.meta.env.DEV) Object.assign(window, { ages: { get game() { return game; }, meta, start, openTree } });
+if (import.meta.env.DEV) Object.assign(window, { ages: { get game() { return game; }, meta, start, openTree, finish, openTitle } });

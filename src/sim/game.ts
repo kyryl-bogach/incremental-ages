@@ -1,8 +1,8 @@
 import {
-  AGES, ARROW_VS_RAM, BANNER_RANGE, CAMP, ENEMY, FORGE, MAP, RALLY, RESOURCES, SITES, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, WAVES,
-  type Cost, type EnemyKind, type Mods, type Resource, type TroopKind, type WaveKind,
+  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BOSS_WAVES, CAMP, FURY, DECREE_WAVES, DECREES, ENEMY, FORGE, GIFT, MAP, RALLY, RARITY, RESOURCES, SITES, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES,
+  type Cost, type Decree, type EnemyKind, type Gift, type Mods, type Resource, type TroopKind, type WaveKind,
 } from './data.ts';
-import { createRng, type Rng } from './rng.ts';
+import { random, RNG_STEP } from './rng.ts';
 
 export const STEP = 1 / 60;
 
@@ -19,7 +19,7 @@ export interface Enemy extends Point {
 }
 export interface Building { hp: number; maxHp: number; level: number; timer: number; safe: number }
 export interface SiteState { camp: Building | null; tower: Building | null }
-export interface WaveGroup extends Point { target: number; raiders: number; rams: number; khan: number }
+export interface WaveGroup extends Point { target: number; units: Record<EnemyKind, number> }
 export interface Wave { n: number; kind: WaveKind; eta: number; groups: WaveGroup[] }
 export interface Chest extends Point { left: number; kind: 'loot' | 'frenzy' }
 
@@ -30,7 +30,7 @@ export type GameEvent =
   | { type: 'death'; x: number; y: number; who: EnemyKind | TroopKind | 'villager' }
   | { type: 'built' | 'destroyed'; x: number; y: number }
   | { type: 'trained'; x: number; y: number; who: TroopKind | 'villager' }
-  | { type: 'tcHit' | 'phoenix' | 'upgrade' | 'age' | 'chest' | 'frenzy' | 'bell' | 'over' }
+  | { type: 'tcHit' | 'phoenix' | 'upgrade' | 'age' | 'decree' | 'chest' | 'frenzy' | 'bell' | 'over' }
   | { type: 'rally'; x: number; y: number }
   | { type: 'wave'; n: number }
   | { type: 'cleared'; n: number; legacy: number };
@@ -45,15 +45,18 @@ const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export const inRally = (at: Point, p: Point) => dist(at, p) <= RALLY.radius;
 
-function nearest<T extends Point>(from: Point, list: readonly T[], max: number): T | null {
-  let best: T | null = null;
-  let bestD = max;
+/** The nearest one that is alive and passes the check. It makes no list, because each unit asks on each step. */
+function nearest<T extends Point & { hp?: number }>(from: Point, list: readonly T[], max: number, ok?: (it: T) => boolean): T | null {
+  let best: T | null = null, bestD = max * max;
   for (const it of list) {
-    const d = dist(from, it);
-    if (d <= bestD) { best = it; bestD = d; }
+    if (it.hp !== undefined && it.hp <= 0) continue;
+    const dx = from.x - it.x, dy = from.y - it.y, d = dx * dx + dy * dy;
+    if (d <= bestD && (!ok || ok(it))) { best = it; bestD = d; }
   }
   return best;
 }
+const within = (a: Point, b: Point, range: number) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < range * range;
+const visible = (v: Villager) => !v.hidden;
 
 /** Moves toward the point. Returns true on arrival. */
 function moveTo(u: Point, to: Point, step: number, stop = 1): boolean {
@@ -82,6 +85,18 @@ const COVER = 150;
 /** Where a new banner waits, beside the town center. */
 const BANNER_HOME: Point[] = [[0, 85], [-75, 80], [75, 80], [0, -120]].map(([x, y]) => ({ x: TC.x + x, y: TC.y + y }));
 
+/** The build that wrote a saved run. A change in the shape of Game needs a new number. */
+const SAVED_RUN = 1;
+
+/** True when the saved value has all the fields of the sample, with numbers where the sample has numbers. */
+function sameShape(sample: unknown, saved: unknown): boolean {
+  if (sample === null) return true;
+  if (typeof sample === 'number') return Number.isFinite(saved);
+  if (typeof sample !== 'object') return typeof sample === typeof saved;
+  if (typeof saved !== 'object' || saved === null || Array.isArray(sample) !== Array.isArray(saved)) return false;
+  return Array.isArray(sample) || Object.entries(sample).every(([key, value]) => sameShape(value, (saved as Record<string, unknown>)[key]));
+}
+
 export class Game {
   time = 0;
   stock: Record<Resource, number> = { food: 45, wood: 20, gold: 0 };
@@ -97,13 +112,22 @@ export class Game {
   age = 0;
   /** The age-up is paid and the player has to pick a landmark. The clock stops. */
   choosing = false;
-  landmarks: string[] = [];
+  /** The landmark of each age: the first or the second one. */
+  landmarks: (0 | 1)[] = [];
+  /** Three decrees, and the player has to pick one. The clock stops. */
+  offer: string[] | null = null;
+  /** How many times the player took each decree. */
+  decrees: Record<string, number> = {};
   tools = 0;
   forge = 0;
   next: Wave;
   cleared = 0;
   legacy = 0;
   kills = 0;
+  // Counters for the feats.
+  tcHits = 0;
+  chests = 0;
+  calls = 0;
   rally = { x: 0, y: 0, left: 0, cooldown: 0 };
   frenzy = 0;
   chest: Chest | null = null;
@@ -112,19 +136,22 @@ export class Game {
   over: 'defeat' | 'victory' | null = null;
   events: GameEvent[] = [];
   readonly mods: Mods;
+  readonly fury: number;
 
-  private readonly rng: Rng;
+  private seed: number;
   private readonly records: Records;
+  private decreesDue = 0;
   private chestIn = 14;
   private freeSoldierIn = 0;
   private phoenixUsed = false;
   private ids = 0;
-  private waveLeft = new Map<number, number>();
+  private waveLeft: Record<number, number> = {};
 
-  constructor(mods: Mods, records: Records, seed: number) {
+  constructor(mods: Mods, records: Records, seed: number, fury = 0) {
     this.mods = mods;
-    this.records = { ...records };
-    this.rng = createRng(seed);
+    this.fury = fury;
+    this.records = { bestWave: records.bestWave, bestAge: records.bestAge };
+    this.seed = seed >>> 0;
     this.autoTrain = mods.autoTrain;
     this.tc.hp = this.tc.maxHp = TC.hp * mods.tcHp;
     this.stock.food += mods.startStock;
@@ -137,14 +164,37 @@ export class Game {
     this.events = [];
   }
 
+  /** The whole run as text. The browser of a phone can close the page at any moment. */
+  save(): string { return JSON.stringify({ v: SAVED_RUN, run: { ...this, events: [] } }); }
+
+  /** Returns null when the text is not a run that this build can continue. */
+  static load(text: string): Game | null {
+    try {
+      const { v, run } = JSON.parse(text) as { v: number; run: Game };
+      if (v !== SAVED_RUN || run.over || !sameShape(new Game(baseMods(), { bestWave: 0, bestAge: 0 }, 1), run)) return null;
+      if (![...Object.keys(run.decrees), ...(run.offer ?? [])].every((id) => DECREES.some((d) => d.id === id))) return null;
+      return Object.assign(Object.create(Game.prototype) as Game, run);
+    } catch {
+      return null;
+    }
+  }
+
+  private rng(): number {
+    this.seed = (this.seed + RNG_STEP) >>> 0;
+    return random(this.seed);
+  }
+
+  /** A choice covers the game, and the clock stops. */
+  get stopped(): boolean { return this.choosing || this.offer !== null; }
+
   // ---- What the player can ask for. Each command returns false when it does nothing. ----
 
   get villagerCost(): Cost {
-    return { food: Math.round(VILLAGER.cost * VILLAGER.costGrowth ** Math.max(0, this.villagers.length - 2)) };
+    return { food: Math.round(this.mods.villagerCost * VILLAGER.cost * VILLAGER.costGrowth ** Math.max(0, this.villagers.length - 2)) };
   }
 
   troopCost(kind: TroopKind): Cost {
-    const { cost, costGrowth } = TROOPS[kind], k = costGrowth ** this.count(kind);
+    const { cost, costGrowth } = TROOPS[kind], k = this.mods.troopCost * costGrowth ** this.count(kind);
     return Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, Math.round(n * k)]));
   }
 
@@ -156,7 +206,7 @@ export class Game {
 
   towerCost(site: number): Cost | null {
     const level = this.sites[site].tower?.level ?? 0;
-    return level >= TOWER.maxLevel ? null : { wood: Math.round(TOWER.cost * TOWER.costGrowth ** level) };
+    return level >= TOWER.maxLevel ? null : { wood: Math.round(this.mods.towerCost * TOWER.cost * TOWER.costGrowth ** level) };
   }
 
   canPay(cost: Cost | null): cost is Cost {
@@ -198,7 +248,7 @@ export class Game {
   }
 
   ageUp(): boolean {
-    if (this.choosing || !this.pay(this.ageCost)) return false;
+    if (this.stopped || !this.pay(this.ageCost)) return false;
     this.choosing = true;
     return true;
   }
@@ -206,8 +256,8 @@ export class Game {
   chooseLandmark(i: 0 | 1): boolean {
     if (!this.choosing) return false;
     const age = AGES[this.age];
-    age.landmarks[i].apply(this.mods);
-    this.landmarks.push(age.landmarks[i].name);
+    this.change(age.landmarks[i].apply);
+    this.landmarks.push(i);
     this.choosing = false;
     this.age++;
     this.tc.hp = this.tc.maxHp;
@@ -220,7 +270,67 @@ export class Game {
       this.legacy += age.bonus;
     }
     this.events.push({ type: 'age' });
+    this.offerDecrees();
     return true;
+  }
+
+  chooseDecree(i: number): boolean {
+    const decree = this.offer && DECREES.find((d) => d.id === this.offer![i]);
+    if (!decree) return false;
+    this.offer = null;
+    this.decrees[decree.id] = (this.decrees[decree.id] ?? 0) + 1;
+    if (decree.apply) this.change(decree.apply);
+    if (decree.gift) this.give(decree.gift);
+    this.events.push({ type: 'decree' });
+    this.offerDecrees();
+    return true;
+  }
+
+  /** Changes the three decrees of the offer for other ones. */
+  reroll(): boolean {
+    if (!this.offer || this.mods.rerolls < 1) return false;
+    this.mods.rerolls--;
+    this.offer = this.drawDecrees(this.offer);
+    return true;
+  }
+
+  private offerDecrees(): void {
+    if (this.over || this.stopped || this.decreesDue === 0) return;
+    this.decreesDue--;
+    const first = Object.keys(this.decrees).length === 0;
+    const offer = first ? (['work', 'war', 'now'] as const).flatMap((about) => this.drawDecrees([], 1, about)) : this.drawDecrees([]);
+    if (offer.length > 0) this.offer = offer;
+  }
+
+  private drawDecrees(except: string[], count = 3, about?: Decree['about']): string[] {
+    const free = (d: Decree) => (this.decrees[d.id] ?? 0) < d.max && this.age >= (d.age ?? 0);
+    const pool = DECREES.filter((d) => free(d) && !except.includes(d.id) && (!about || d.about === about)), drawn: string[] = [];
+    while (drawn.length < count && pool.length > 0) {
+      let roll = this.rng() * pool.reduce((sum, d) => sum + RARITY[d.rarity].weight, 0);
+      const at = pool.findIndex((d) => (roll -= RARITY[d.rarity].weight) <= 0);
+      drawn.push(pool.splice(at, 1)[0].id);
+    }
+    return drawn;
+  }
+
+  /** Applies new numbers to the run. What already stands gets the new health too. */
+  private change(apply: (m: Mods) => void): void {
+    const { troopHp, tcHp, buildingHp } = this.mods;
+    apply(this.mods);
+    const grow = (it: { hp: number; maxHp: number } | null, k: number) => { if (it) { it.hp *= k; it.maxHp *= k; } };
+    for (const t of this.troops) grow(t, this.mods.troopHp / troopHp);
+    for (const s of this.sites) { grow(s.camp, this.mods.buildingHp / buildingHp); grow(s.tower, this.mods.buildingHp / buildingHp); }
+    grow(this.tc, this.mods.tcHp / tcHp);
+  }
+
+  /** What a gift pays now. The card of the decree shows it. */
+  get levySize(): number { return Math.round(GIFT.soldiers + this.next.n * GIFT.soldiersPerWave); }
+  supply(r: Resource): number { return Math.round(Math.max(this.income[r] * GIFT.seconds, GIFT.stock + this.next.n * GIFT.stockPerWave)); }
+
+  private give(gift: Gift): void {
+    if (gift === 'repair') this.tc.hp = this.tc.maxHp;
+    else if (gift === 'levy') for (let n = this.levySize; n > 0; n--) this.addTroop('soldier');
+    else for (const r of RESOURCES) this.stock[r] += this.supply(r);
   }
 
   /** Sends one villager to the site: an idle one first, or one from the busiest other site. */
@@ -258,7 +368,7 @@ export class Game {
   buildTower(site: number): boolean {
     if (!this.pay(this.towerCost(site))) return false;
     const level = (this.sites[site].tower?.level ?? 0) + 1;
-    const hp = TOWER.hp * 1.6 ** (level - 1);
+    const hp = TOWER.hp * this.mods.buildingHp * 1.6 ** (level - 1);
     this.sites[site].tower = { hp, maxHp: hp, level, timer: 0, safe: 0 };
     this.events.push({ type: 'built', ...TOWER_AT[site] });
     return true;
@@ -296,11 +406,20 @@ export class Game {
 
   get callBonus(): number { return Math.round(this.next.eta * (0.4 + this.next.n * 0.15)); }
 
+  /** With two raids on the map, the player has to finish one before the next call. */
+  get canCall(): boolean {
+    return !this.over && !this.stopped && this.next.n <= WAVES.last && this.next.eta > 0 && Object.values(this.waveLeft).filter((n) => n > 0).length < 2;
+  }
+
+  /** The raid that the player faces: the oldest one on the map, or the next one. */
+  get raid(): number { return Math.min(WAVES.last, this.next.n, ...this.enemies.map((e) => e.wave)); }
+
   /** Brings the next wave now. The time saved pays gold, so easy early waves do not bore. */
   callWave(): boolean {
-    if (this.over || this.choosing || this.next.n > WAVES.last) return false;
+    if (!this.canCall) return false;
     const gold = this.callBonus;
     this.stock.gold += gold;
+    this.calls++;
     this.events.push({ type: 'loot', x: TC.x, y: TC.y - 60, amount: gold, resource: 'gold' });
     this.next.eta = 0;
     return true;
@@ -308,7 +427,7 @@ export class Game {
 
   /** What a click on this point would do. The interface shows it before the click. */
   aim(p: Point): Aim | null {
-    if (this.over || this.choosing) return null;
+    if (this.over || this.stopped) return null;
     if (this.chest && dist(p, this.chest) < 40) return { kind: 'chest' };
     const index = this.bannerAt(p);
     if (index >= 0) return { kind: 'banner', index };
@@ -352,13 +471,14 @@ export class Game {
   }
 
   private load(site: number, camp: boolean): number {
-    return SITES[site].carry * VILLAGER.carry * this.mods.carry * (1 + TOOLS.bonus * this.tools) * (camp ? this.mods.campYield : 1);
+    const s = SITES[site], m = this.mods;
+    return s.carry * VILLAGER.carry * m.carry * (1 + TOOLS.bonus * this.tools) * (camp ? m.campYield : 1) * m[`${s.resource}Yield`] * (s.rich ? m.farYield : m.nearYield);
   }
 
   // ---- The clock ----
 
   step(dt = STEP): void {
-    if (this.over || this.choosing) return;
+    if (this.over || this.stopped) return;
     this.time += dt;
     this.frenzy = Math.max(0, this.frenzy - dt);
     for (const r of RESOURCES) this.income[r] *= Math.exp(-dt / 8);
@@ -392,32 +512,43 @@ export class Game {
     const { n, groups } = this.next;
     let total = 0;
     for (const g of groups) {
-      const kinds: [EnemyKind, number][] = [['raider', g.raiders], ['ram', g.rams], ['khan', g.khan]];
-      for (const [kind, count] of kinds) {
+      for (const [kind, count] of Object.entries(g.units) as [EnemyKind, number][]) {
         for (let i = 0; i < count; i++) this.addEnemy(kind, g, n);
         total += count;
       }
     }
-    this.waveLeft.set(n, total);
+    this.waveLeft[n] = total;
     this.events.push({ type: 'wave', n });
     this.next = this.planWave(n + 1, WAVES.interval);
   }
 
   private planWave(n: number, eta: number): Wave {
-    const kind: WaveKind = n === WAVES.last ? 'khan'
-      : n === 1 ? 'raid'
-      : n >= 5 && this.rng() < 0.4 ? 'mixed'
-      : this.rng() < 0.55 ? 'raid' : 'siege';
-    const raiders = Math.round(kind === 'siege' ? n * 0.5 : kind === 'raid' ? 2 + (n - 1) * 1.3 : 1 + n * 0.9);
-    const rams = kind === 'raid' ? 0 : kind === 'siege' ? 1 + Math.floor((n - 1) / 3) : Math.max(1, Math.floor(n / 4));
+    const kind = this.waveKind(n);
+    const units: Record<EnemyKind, number> = { raider: 0, outrider: 0, ram: 0, warlord: 0, khan: 0 };
+    units.raider = Math.round({ raid: 2 + (n - 1) * 1.3, siege: n * 0.5, mixed: 1 + n * 0.9, cavalry: n * 0.4, boss: 1 + n * 0.7, khan: 1 + n * 0.9 }[kind]);
+    if (kind === 'siege') units.ram = 1 + Math.floor((n - 1) / 3);
+    if (kind === 'mixed' || kind === 'khan') units.ram = Math.max(1, Math.floor(n / 4));
+    if (kind === 'cavalry') units.outrider = Math.round(2 + n * 0.8);
+    if (kind === 'boss') units.warlord = n / BOSS_WAVES[0];
+    if (kind === 'khan') units.khan = 1;
     const count = n < 4 ? 1 : n < 9 ? 2 : 3;
     const groups: WaveGroup[] = [];
     for (let i = 0; i < count; i++) {
       const target = this.pickTarget(groups.map((g) => g.target));
-      const share = (total: number) => Math.floor(total / count) + (i < total % count ? 1 : 0);
-      groups.push({ target, ...this.entry(target), raiders: share(raiders), rams: share(rams), khan: kind === 'khan' && i === 0 ? 1 : 0 });
+      const share = Object.fromEntries(Object.entries(units).map(([k, total]) => [k, Math.floor(total / count) + (i < total % count ? 1 : 0)])) as Record<EnemyKind, number>;
+      groups.push({ target, ...this.entry(target), units: share });
     }
-    return { n, kind, eta, groups: groups.filter((g) => g.raiders + g.rams + g.khan > 0) };
+    return { n, kind, eta, groups: groups.filter((g) => Object.values(g.units).some((it) => it > 0)) };
+  }
+
+  private waveKind(n: number): WaveKind {
+    if (n === WAVES.last) return 'khan';
+    if (n === 1) return 'raid';
+    if (BOSS_WAVES.includes(n)) return 'boss';
+    const roll = this.rng();
+    if (n >= 4 && roll < 0.22) return 'cavalry';
+    if (n >= 6 && roll < 0.52) return 'mixed';
+    return this.rng() < 0.55 ? 'raid' : 'siege';
   }
 
   /** Raids go where the wealth is. A rich site draws twice the attention. */
@@ -467,6 +598,7 @@ export class Game {
   private openChest(): void {
     const chest = this.chest!;
     this.chest = null;
+    this.chests++;
     if (chest.kind === 'frenzy') {
       this.frenzy = 7;
       this.events.push({ type: 'frenzy' });
@@ -546,7 +678,7 @@ export class Game {
       s.tower.timer -= dt;
       if (s.tower.timer > 0) return;
       const at = TOWER_AT[i];
-      const e = nearest(at, this.enemies.filter((it) => it.hp > 0), TOWER.range);
+      const e = nearest(at, this.enemies, TOWER.range);
       if (!e) return;
       s.tower.timer = TOWER.period;
       this.shoot({ x: at.x, y: at.y - 20 }, e, TOWER.damage * TOWER.damageGrowth ** (s.tower.level - 1) * this.mods.towerDamage);
@@ -555,7 +687,9 @@ export class Game {
 
   private shoot(from: Point, e: Enemy, damage: number): void {
     this.events.push({ type: 'arrow', x: from.x, y: from.y, tx: e.x, ty: e.y });
-    this.hurtEnemy(e, damage * (1 + FORGE.bonus * this.forge) * (e.kind === 'ram' ? ARROW_VS_RAM : 1));
+    const hurt = (it: Enemy, k: number) => this.hurtEnemy(it, k * damage * (1 + FORGE.bonus * this.forge) * (it.kind === 'ram' ? ARROW_VS_RAM : 1));
+    if (this.mods.arrowSplash > 0) for (const it of this.enemies) if (it !== e && dist(it, e) < 50) hurt(it, this.mods.arrowSplash);
+    hurt(e, 1);
   }
 
   /** `place` is the position of the troop in its squad. */
@@ -565,21 +699,25 @@ export class Game {
     const def = TROOPS[t.kind], rides = t.squad < 0;
     const post = rides ? { x: TC.x, y: TC.y + 70 } : this.banners[t.squad];
     // Riders need no orders: they go to any place that is under attack.
-    const threat = (e: Enemy) => dist(e, rides ? this.placeOf(e.target) : post) < BANNER_RANGE || dist(e, t) < 80;
-    const e = nearest(t, this.enemies.filter((it) => it.hp > 0 && threat(it)), Infinity);
+    const threat = (e: Enemy) => within(e, rides ? this.placeOf(e.target) : post, BANNER_RANGE) || within(e, t, 80);
+    const e = nearest(t, this.enemies, Infinity, threat);
     if (!e) {
       const n = rides ? t.id : place, ring = rides ? 4 : Math.floor(Math.sqrt(n)), angle = n * 2.4;
       moveTo(t, { x: post.x + Math.cos(angle) * (14 + ring * 11), y: post.y + Math.sin(angle) * (10 + ring * 8) }, def.speed * dt);
       t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.06 * dt);
       return;
     }
-    if (!moveTo(t, e, def.speed * dt, def.range + (e.kind === 'raider' ? 0 : 14)) || t.timer > 0) return;
+    const m = this.mods, range = def.range * (t.kind === 'archer' ? m.archerRange : 1);
+    if (!moveTo(t, e, def.speed * dt, range + (e.kind === 'raider' ? 0 : 14)) || t.timer > 0) return;
     t.timer = def.period / (this.frenzy > 0 ? 1.8 : 1);
     if (t.kind === 'archer') this.events.push({ type: 'arrow', x: t.x, y: t.y - 14, tx: e.x, ty: e.y });
-    const bonus = this.rallied(t) ? 1 + this.mods.rallyBonus : 1;
+    const bonus = (this.rallied(t) ? 1 + m.rallyBonus : 1) * (t.kind === 'archer' ? m.archerDamage : t.kind === 'rider' ? m.riderDamage : 1);
     const damage = bonus * def.damage * TROOP_AGE ** this.age * this.mods.troopDamage * (1 + FORGE.bonus * this.forge);
     const targets = this.mods.splash ? this.enemies.filter((it) => it.hp > 0 && dist(it, e) < 45) : [e];
-    for (const it of targets) this.hurtEnemy(it, damage * (it.kind === 'ram' ? def.vsRam : 1));
+    for (const it of targets) {
+      this.hurtEnemy(it, damage * (it.kind === 'ram' ? def.vsRam : 1));
+      if (it.hp <= 0 && t.hp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * m.healOnKill);
+    }
   }
 
   private placeOf(target: number): Point { return target < 0 ? TC : SITES[target]; }
@@ -597,13 +735,12 @@ export class Game {
 
     // Rams ignore people. The others fight whoever blocks them.
     if (e.kind !== 'ram') {
-      const troop = nearest(e, this.troops.filter((t) => t.hp > 0), def.range + 14);
+      const troop = nearest(e, this.troops, def.range + 14);
       if (troop) {
         if (attack(troop, def.range)) this.hurtUnit(troop, e.damage, troop.kind);
         return;
       }
-      const victims = this.villagers.filter((v) => !v.hidden && v.hp > 0);
-      const prey = (e.target >= 0 ? nearest(SITES[e.target], victims, 80) : null) ?? nearest(e, victims, 70);
+      const prey = (e.target >= 0 ? nearest(SITES[e.target], this.villagers, 80, visible) : null) ?? nearest(e, this.villagers, 70, visible);
       if (prey && (e.target < 0 || dist(e, SITES[e.target]) < 170)) {
         if (attack(prey, def.range)) this.hurtUnit(prey, e.damage, 'villager');
         return;
@@ -628,6 +765,7 @@ export class Game {
     }
     if (attack(TC, def.range + 26)) {
       this.tc.hp -= e.damage;
+      this.tcHits++;
       this.events.push({ type: 'tcHit' });
     }
   }
@@ -644,23 +782,32 @@ export class Game {
     e.hit = 0.12;
     if (e.hp > 0) return;
     this.kills++;
-    const gold = Math.round(ENEMY[e.kind].gold * (1 + e.wave * 0.12));
+    const gold = Math.round(ENEMY[e.kind].gold * this.mods.bounty * (1 + e.wave * 0.12));
     this.stock.gold += gold;
     this.events.push({ type: 'death', x: e.x, y: e.y, who: e.kind }, { type: 'loot', x: e.x, y: e.y, amount: gold, resource: 'gold' });
-    const left = this.waveLeft.get(e.wave)! - 1;
-    this.waveLeft.set(e.wave, left);
-    if (left === 0) this.clearWave(e.wave);
+    if (--this.waveLeft[e.wave] === 0) this.clearWave(e.wave);
   }
 
   /** Later waves pay more than their time costs, so losing early on purpose does not pay. */
   private clearWave(n: number): void {
     let legacy = Math.round(n * this.mods.legacy);
-    if (n > this.records.bestWave) { this.records.bestWave = n; legacy += n; }
-    if (n === WAVES.last) legacy += 50;
+    const before = this.cleared;
+    // A raid counts for the record only after all the ones before it. The Khan ends the run at once.
+    while (this.waveLeft[this.cleared + 1] === 0) this.cleared++;
+    if (n === WAVES.last) { this.cleared = n; legacy += FURY.victory * (1 + this.fury); }
+    for (let k = before + 1; k <= this.cleared; k++) {
+      if (k > this.records.bestWave) { this.records.bestWave = k; legacy += k; }
+      if (DECREE_WAVES.includes(k)) this.decreesDue++;
+    }
     this.legacy += legacy;
-    this.cleared = Math.max(this.cleared, n);
     this.events.push({ type: 'cleared', n, legacy });
-    if (n === WAVES.last) this.end('victory');
+    if (n === WAVES.last) { this.end('victory'); return; }
+    const interest = Math.round(this.stock.gold * this.mods.interest);
+    if (interest > 0) {
+      this.stock.gold += interest;
+      this.events.push({ type: 'loot', x: TC.x, y: TC.y - 60, amount: interest, resource: 'gold' });
+    }
+    this.offerDecrees();
   }
 
   private fall(): void {
@@ -669,7 +816,7 @@ export class Game {
       this.phoenixUsed = true;
       this.tc.hp = this.tc.maxHp / 2;
       this.events.push({ type: 'phoenix' });
-      for (const e of this.enemies) if (dist(e, TC) < 260) this.hurtEnemy(e, e.kind === 'khan' ? e.maxHp * 0.3 : e.maxHp);
+      for (const e of this.enemies) if (dist(e, TC) < 260) this.hurtEnemy(e, e.kind === 'khan' || e.kind === 'warlord' ? e.maxHp * 0.3 : e.maxHp);
       this.enemies = this.enemies.filter((e) => e.hp > 0);
       return;
     }
@@ -688,7 +835,10 @@ export class Game {
     return true;
   }
 
-  private newCamp(): Building { return { hp: CAMP.hp, maxHp: CAMP.hp, level: 1, timer: 0, safe: 0 }; }
+  private newCamp(): Building {
+    const hp = CAMP.hp * this.mods.buildingHp;
+    return { hp, maxHp: hp, level: 1, timer: 0, safe: 0 };
+  }
 
   private siteWithRoom(): number {
     const hasRoom = (i: number) => this.workers(i) < this.slots(i);
@@ -730,10 +880,10 @@ export class Game {
 
   private addEnemy(kind: EnemyKind, at: WaveGroup, wave: number): void {
     const def = ENEMY[kind];
-    const hp = def.hp * WAVES.hpGrowth ** (wave - 1);
+    const hp = def.hp * this.mods.enemyHp * waveHp(wave);
     this.enemies.push({
       id: this.ids++, kind, x: at.x + (this.rng() - 0.5) * 70, y: at.y + (this.rng() - 0.5) * 70, hp, maxHp: hp,
-      damage: def.damage * WAVES.damageGrowth ** (wave - 1), target: kind === 'khan' ? -1 : at.target, wave, timer: 0, hit: 0,
+      damage: def.damage * this.mods.enemyDamage * WAVES.damageGrowth ** (wave - 1), target: kind === 'khan' ? -1 : at.target, wave, timer: 0, hit: 0,
     });
   }
 }

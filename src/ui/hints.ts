@@ -16,27 +16,31 @@ export interface Hint {
 /** The first run teaches one thing at a time, when it is useful. */
 const HINTS: Hint[] = [
   { text: touch
-      ? t('Crea un aldeano. Mantén pulsada una carta para ver la ayuda.', 'Train a villager. Hold a card to see what it does.')
+      ? t('Crea un aldeano. Mantén pulsado para ver la ayuda.', 'Train a villager. Hold a card for help.')
       : t('Crea un aldeano. Las cartas se encienden en dorado cuando puedes pagarlas.', 'Train a villager. Cards turn gold when you can afford them.'),
     target: '[data-act=villager]', when: () => true, done: (g) => g.villagers.length > 2 || g.time > 40 },
   { text: touch
-      ? t('Toca Arenga y luego el mapa para aumentar la producción y el daño.', 'Tap Rally, then the map, to boost production and damage.')
+      ? t('Toca Arenga y luego un yacimiento.', 'Tap Rally, then a site to boost production.')
       : t('Haz clic para usar la Arenga. El círculo aumenta la producción y el daño.', 'Click to Rally. The circle boosts production and damage.'),
     target: '#rally', when: () => true, done: (g, p) => p.rallied || g.time > 75 },
   { text: touch
-      ? t('Toca la moneda del Filón, junto al castillo. Pulsa + para recoger oro.', 'Tap the coin by the castle, then + to mine gold.')
+      ? t('Toca la moneda del Filón y pulsa +.', 'Tap the coin by the castle, then + to mine gold.')
       : t('Nadie recoge oro. Pasa el ratón por el Filón y pulsa +, o la tecla 3, para mandar a alguien.', 'Nobody is mining gold. Hover over the Gold Seam and click +, or press 3 to send a villager.'),
-    target: touch ? '[data-marker="2"]' : '[data-site="2"]', when: (g) => g.villagers.length > 3, done: (g) => g.workers(2) > 0 },
+    target: touch ? '[data-marker="2"]' : '[data-site="2"]', when: (g) => g.villagers.length > 2, done: (g) => g.workers(2) > 0 },
   { text: touch
-      ? t('Las flechas rojas marcan el asalto. Crea un soldado.', 'Red arrows mark the next raid. Train a soldier.')
-      : t('Las flechas rojas marcan el próximo asalto. Crea un soldado.', 'Red arrows mark the next raid. Train a soldier.'),
-    target: '[data-act=soldier]', when: (g) => g.next.n === 1 && g.next.eta < 16, done: (g) => g.troops.length > 0 || g.next.n > 2 },
+      ? t('Prepara la defensa. Crea un soldado con comida y oro.', 'Prepare to defend. Train a soldier with food and gold.')
+      : t('Las flechas rojas marcan el próximo asalto. Prepara la defensa: crea un soldado con comida y oro.', 'Red arrows mark the next raid. Prepare to defend: train a soldier with food and gold.'),
+    target: '[data-act=soldier]', when: (g) => g.next.n === 1 && g.next.eta < 22, done: (g) => g.troops.length > 0 || g.next.n > 2 },
   { text: touch
       ? t('Arrastra el estandarte azul hasta el círculo rojo.', 'Drag the blue banner to the red circle.')
       : t('Tus soldados siguen al estandarte azul. Arrástralo hasta el círculo rojo, o haz clic derecho allí.', 'Soldiers follow the blue banner. Drag it to the red circle or right-click there.'),
     when: (g) => g.troops.length > 0, done: (_, p) => p.moved },
   { text: touch
-      ? t('Toca un yacimiento con aldeanos y construye un campamento.', 'Tap a site with workers and build a camp.')
+      ? t('Has ganado Legado. Al caer, compra mejoras para siempre.', 'You earned Legacy. When you fall, it buys permanent upgrades.')
+      : t('Has ganado Legado. Cuando el pueblo caiga, compra con él mejoras para siempre.', 'You earned Legacy. When the village falls, it buys permanent upgrades.'),
+    target: '.legacy', when: (g) => g.legacy > 0, done: (g) => g.next.n > 2 && g.next.eta < 14 },
+  { text: touch
+      ? t('Toca un yacimiento activo y crea un campamento.', 'Tap a site with workers and build a camp.')
       : t('Un campamento multiplica lo que trae cada aldeano. Constrúyelo donde tengas más gente.', 'A camp boosts each delivery. Build one at your busiest site.'),
     target: '.sign:has(.build .ready)', when: (g) => g.stock.wood >= 35 && g.next.n > 1, done: (g) => g.sites.some((s) => s.camp) },
   { text: touch
