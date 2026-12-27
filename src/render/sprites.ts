@@ -1,5 +1,8 @@
 import { Texture } from 'pixi.js';
+import { CREATURES } from './creatures.ts';
 import { INK, Pixels, RAMP, sequence } from './pixels.ts';
+import { EMBLEM_ART, WONDER_ART } from './wonder.ts';
+import { registerNature } from './nature.ts';
 
 // Every sprite is painted in code. One art pixel is two map units everywhere.
 export const PIXEL = 2;
@@ -336,6 +339,13 @@ const ICONS = {
   pause: ['kkkk.kkkk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'kkkk.kkkk'],
   hourglass: ['kkkkkkkkk', 'kYYYYYYYk', '.knLLLnk.', '..knLnk..', '...kLk...', '..knLnk..', '.knLLLnk.', 'kYYYYYYYk', 'kkkkkkkkk'],
   lock: ['..kkkkk..', '.kEEEEEk.', '.kEkkkEk.', '.kEk.kEk.', 'kkkkkkkkk', 'kYYYYYYyk', 'kYYkkYYyk', 'kYYkkYYyk', 'kyyyyyyyk', 'kkkkkkkkk'],
+  ballista: ['.......kk.......', '......kEEk......', '.....kEnnEk.....', '..kkkkkEEkkkkk..', '.kLttWkEEktWWwk.', 'kLWkkkkEEkkkkWwk', 'kWknk.kEEk.knkwk', '.kkknkkEEkknkkk.', '...kknkEEknkk...', '....kknEEnkk....', '.....kkEEkk.....', '.....kYYYyk.....', '....kWkttkwk....', '...kWk.kk.kwk...', '..kWk......kwk..', '..kk........kk..'],
+  wonder: ['.......k.......', '......kLk......', '.....kLYyk.....', '....kLLYYyk....', '...kLLYYYYyk...', '..kkkkkkkkkkk..', '.kLLLLYYYYYyyk.', 'kkkkkkkkkkkkkkk', 'kLYYYYYYYYYYyyk', '.kLYkLYkLYkYyk.', '.kLYkLYkLYkYyk.', '.kLYkLYkLYkYyk.', 'kkkkkkkkkkkkkkk', 'kLLLLYYYYYYyyyk', 'kkkkkkkkkkkkkkk'],
+  era: ['...kk..kk..kk..', '..kYLkkLLkkYyk.', '..kYYLLRRLYYyk.', '..kkkkkkkkkkkk.', '...knccccccNk..', '...kncYYYYcNk..', '....kncYYcNk...', '.....kncYNk....', '......kLYk.....', '.....kncYNk....', '....knccLcNk...', '...kncLLLYYNk..', '...knLLLYYYNk..', '..kkkkkkkkkkkk.', '..kLYYYYYYYyyk.', '..kkkkkkkkkkkk.'],
+  storm: ['.....kkk.....', '.kkk.knk.kkk.', '.kckkncnkkck.', '.kkckknkkckk.', '..kkcknkckk..', 'kkkkkcnckkkkk', 'knncnnnnncnnk', 'kkkkkcnckkkkk', '..kkcknkckk..', '.kkckknkkckk.', '.kckkncnkkck.', '.kkk.knk.kkk.', '.....kkk.....'],
+  map: ['.kkkkk.....kkkk.', 'kNnnnNkkkkkNnnnk', 'kNnGnNnnnnnNccnk', 'kNGGGNnnnnnNncck', 'kNnGnNnnRnnNnnck', 'kNnnnNnRnRnNnnck', 'kNRnnNRnnnRNnnck', 'kNnRRNnnnnnRnnck', 'kNnnnNnnnnnNRnRk', 'kNnnnNnnnnnNnRnk', 'kNnnnNnnYYnNRnRk', 'kNnnnNnnYYnNnnnk', 'kNnnnNkkkkkNnnnk', '.kkkkk.....kkkk.'],
+  tribute: ['....kk.kk.....', '...kNnknNk....', '....kNnNk.....', '...kRRRrrk....', '....kNnNk.....', '..kkNnnnNkk...', '.kNnnnnnNNSk..', '.kNnnnnkkkkkk.', 'kNnnnnkLLLYYk.', 'kNnnnkLYYkYYyk', 'kNnnnkLYkkkYyk', 'kNnnnkLYYkYYyk', '.kNnnkLYYYYyyk', '..kkkkkyyyyyk.', '.......kkkkk..'],
+  march: ['.kLk...........', '.kWkkkkkkkkkk..', '.kWcBBBBBBBBbk.', '.kWcBBBBLBBBBbk', '.kWcBBBBLLBBbk.', '.kWcLLLLLLLbk..', '.kWcBBBBLLBBbk.', '.kWcBBBBLBBBBbk', '.kWbbbbbbbbbbk.', '.kWkkkkkkkkkk..', '.kWk...........', '.kWk...........', '.kWk...........', 'kkwkk..........', 'kkkkk..........'],
 } satisfies Record<string, string[]>;
 
 function fromText(rows: string[]): Pixels {
@@ -349,6 +359,7 @@ const PAINT = {
   camp, tower: () => tower(2), town: () => town(1), chest, frenzy: flame, flag,
 };
 const painters = new Map<string, () => Pixels>(Object.entries(PAINT));
+registerNature(painters);
 for (const [name, rows] of Object.entries(ICONS)) painters.set(name, () => fromText(rows));
 for (let i = 0; i < 4; i++) {
   painters.set(`villager-food-${i}`, () => villager(i, 'basket'));
@@ -373,12 +384,11 @@ for (let i = 0; i < 4; i++) {
   painters.set(`rock-${i}`, () => rock(i));
   painters.set(`house-${i}`, () => house(i));
 }
-// TEMPORARY aliases, until each one has its own art.
-for (const [name, like] of [['bowrider', 'outrider'], ['berserker', 'raider'], ['elephant', 'ram'], ['khatun', 'khan'], ['jarl', 'warlord'], ['sultan', 'khan'], ['greatkhan', 'khan'], ['king', 'warlord']]) {
-  painters.set(name, painters.get(like)!);
-  for (let i = 0; i < 4; i++) painters.set(`${name}-${i}`, painters.get(`${like}-${i}`)!);
+for (const [name, paint] of Object.entries(CREATURES)) {
+  painters.set(name, () => paint(0));
+  for (let i = 0; i < 4; i++) painters.set(`${name}-${i}`, () => paint(i));
 }
-for (const [name, like] of [['ballista', 'tower'], ['wonder', 'town'], ['cart', 'chest']]) painters.set(name, painters.get(like)!);
+for (const [name, paint] of Object.entries({ ...EMBLEM_ART, ...WONDER_ART })) painters.set(name, paint);
 for (let i = 0; i < 6; i++) painters.set(`monument-${i}`, () => monument(i));
 
 /** A name from the text icons or the painters, such as `coin`, `soldier-3-0` (age 3, frame 0) or `monument-0`. */

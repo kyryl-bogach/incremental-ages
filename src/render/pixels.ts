@@ -25,7 +25,7 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 export class Pixels {
   readonly w: number;
   readonly h: number;
-  private readonly data: (string | undefined)[];
+  protected readonly data: (string | undefined)[];
 
   constructor(w: number, h: number) { this.w = w; this.h = h; this.data = new Array(w * h); }
 
