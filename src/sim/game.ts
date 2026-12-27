@@ -1,5 +1,5 @@
 import {
-  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BOSS_CALLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, MAP, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
+  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BOSS_CALLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, MAP, RAID_LEGACY, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
   type Cost, type Decree, type EnemyKind, type FighterKind, type Gift, type LandDef, type Mods, type Resource, type SiteDef, type TroopKind, type WaveKind,
 } from './data.ts';
 import { random, RNG_STEP } from './rng.ts';
@@ -1006,12 +1006,12 @@ export class Game {
 
   /** Later waves pay more than their time costs, so losing early on purpose does not pay. */
   private clearWave(n: number): void {
-    let legacy = Math.round(n * this.mods.legacy);
+    let legacy = Math.round((n + RAID_LEGACY.base) * this.mods.legacy);
     const before = this.cleared;
     // A raid counts for the record only after all the ones before it.
     while (this.waveLeft[this.cleared + 1] === 0) this.cleared++;
     for (let k = before + 1; k <= this.cleared; k++) {
-      if (k > this.records.bestWave) { this.records.bestWave = k; legacy += Math.round(k * this.mods.legacy); }
+      if (k > this.records.bestWave) { this.records.bestWave = k; legacy += Math.round(k * RAID_LEGACY.record * this.mods.legacy); }
       if (isDecreeWave(k)) this.decreesDue++;
     }
     this.legacy += legacy;
@@ -1101,6 +1101,3 @@ export class Game {
     });
   }
 }
-
-// TEMPORARY, only until the scene and the interface read the land of each run. Do not use in new code.
-export const CAMP_AT = PLACES[0].camps, TOWER_AT = PLACES[0].towers;

@@ -76,7 +76,7 @@ export const LANDS: LandDef[] = [
       near(t('Mijo', 'Millet Field'), 'food', 450, 330), near(t('Saucedal', 'Willows'), 'wood', 830, 330), near(t('Arroyo dorado', 'Golden Brook'), 'gold', 640, 490),
       far(t('Pastos altos', 'High Pasture'), 'food', 215, 140), far(t('Pinar del viento', 'Windy Pines'), 'wood', 1065, 140), far(t('Túmulo antiguo', 'Ancient Barrow'), 'gold', 215, 500),
     ],
-    elites: ['bowrider'], boss: 'khatun', hp: 5, damage: 1.7, cost: 3, legacy: 2.2, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
+    elites: ['bowrider'], boss: 'khatun', hp: 5, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
   },
   {
     id: 'north', name: t('El Norte', 'The North'), about: t('Nieve, pinos y un mar que nunca trae buenas noticias.', 'Snow, pines, and a sea that never brings good news.'),
@@ -85,7 +85,7 @@ export const LANDS: LandDef[] = [
       near(t('Centeno', 'Rye Field'), 'food', 480, 170), near(t('Abetal', 'Fir Grove'), 'wood', 800, 170), near(t('Vena helada', 'Frozen Vein'), 'gold', 640, 490),
       far(t('Bosque negro', 'Black Forest'), 'wood', 180, 300), far(t('Mina de los enanos', 'Dwarven Mine'), 'gold', 1100, 300), far(t('Valle abrigado', 'Sheltered Vale'), 'food', 960, 500),
     ],
-    elites: ['berserker'], boss: 'jarl', hp: 22, damage: 2.8, cost: 9, legacy: 4.8, horde: 1, pace: 1, storms: true, cavalry: 0,
+    elites: ['berserker'], boss: 'jarl', hp: 24, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
     apply: (m) => { m.foodYield *= 0.5; m.woodYield *= 2; },
   },
   {
@@ -95,7 +95,7 @@ export const LANDS: LandDef[] = [
       near(t('Palmeral', 'Date Palms'), 'food', 500, 445), near(t('Acacias', 'Acacias'), 'wood', 780, 445), near(t('Pozo de oro', 'Gold Pit'), 'gold', 455, 200),
       far(t('Oasis', 'Oasis'), 'food', 205, 130), far(t('Minas del rey', "King's Mines"), 'gold', 1075, 130), far(t('Cedros', 'Cedars'), 'wood', 1075, 490),
     ],
-    elites: ['elephant'], boss: 'sultan', hp: 90, damage: 4.5, cost: 27, legacy: 10, horde: 1.5, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
+    elites: ['elephant'], boss: 'sultan', hp: 85, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
     apply: (m) => { m.goldYield *= 1.5; },
   },
   {
@@ -105,7 +105,7 @@ export const LANDS: LandDef[] = [
       near(t('Campo quemado', 'Burnt Field'), 'food', 825, 385), near(t('Troncos negros', 'Black Trunks'), 'wood', 455, 385), near(t('Ascuas de oro', 'Golden Embers'), 'gold', 640, 495),
       far(t('Granero del Kan', "Khan's Granary"), 'food', 205, 170), far(t('Empalizada', 'Palisade'), 'wood', 1075, 170), far(t('Tesoro de la Horda', 'Hoard of the Horde'), 'gold', 1050, 500),
     ],
-    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 350, damage: 7, cost: 80, legacy: 22, horde: 1.2, pace: 0.95, cavalry: 0.2,
+    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 380, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
   },
 ];
 
@@ -161,7 +161,7 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   outrider: { hp: 40, damage: 7, period: 0.8, speed: 125, range: 26, gold: 4 },
   ram: { hp: 230, damage: 34, period: 1.6, speed: 32, range: 34, gold: 12, siege: true },
   /** Leads every fifth raid. */
-  warlord: { hp: 330, damage: 12, period: 1, speed: 40, range: 30, gold: 40 },
+  warlord: { hp: 270, damage: 11, period: 1, speed: 40, range: 30, gold: 40 },
   bowrider: { hp: 44, damage: 7, period: 1.1, speed: 105, range: 125, gold: 6 },
   berserker: { hp: 85, damage: 15, period: 0.6, speed: 92, range: 24, gold: 8 },
   elephant: { hp: 420, damage: 24, period: 1.5, speed: 38, range: 40, gold: 25, splash: 60 },
@@ -184,7 +184,7 @@ export const BOSS_CALLS = [0.7, 0.4];
 /** Towers and the town center do little to rams. */
 export const ARROW_VS_RAM = 0.3;
 
-export const WAVES = { first: 32, interval: 26, easy: 6, hpGrowth: 1.42, lateGrowth: 1.6, damageGrowth: 1.17, largest: 70 };
+export const WAVES = { first: 32, interval: 26, easy: 6, hpGrowth: 1.4, lateGrowth: 1.72, damageGrowth: 1.16, largest: 70 };
 /** The first raids teach. After them the horde grows faster than a town can, so the player has to finish the Wonder in time. */
 export const waveHp = (n: number) => WAVES.hpGrowth ** (Math.min(n, WAVES.easy) - 1) * WAVES.lateGrowth ** Math.max(0, n - WAVES.easy);
 
@@ -225,7 +225,7 @@ export const STAGES: StageDef[] = [
 ];
 
 /** The caravans of the conquered lands. Each land sends its goods. */
-export const CARAVAN = { every: 15, amount: 45, growth: 3 };
+export const CARAVAN = { every: 14, amount: 45, growth: 3 };
 /** A storm of the north. */
 export const STORM = { every: 48, time: 10, slow: 0.55, work: 0.5 };
 /** The king walks to the place of the last Rally. He is a power of the New Era. */
@@ -367,7 +367,9 @@ export const baseMods = (): Mods => ({
 });
 
 /** What each New Era multiplies. The crowns have to beat it. */
-export const ERA = { hp: 6, damage: 1.5, cost: 2, legacy: 2, crowns: 6, more: 2 };
+export const ERA = { hp: 10, damage: 1.6, cost: 4, legacy: 2.2, crowns: 6, more: 2 };
+/** What a cleared raid pays: its number and this. The first time also pays half of its number. The base helps the players who fall early. */
+export const RAID_LEGACY = { base: 2, record: 0.5 };
 /** Legacy for the conquest of a land. The first time in an era pays double. */
 export const CONQUEST = 60;
 /** The conquered lands pay Legacy while the player is away. */
@@ -521,7 +523,7 @@ export const TREE: TreeNode[] = [
   { id: 'watch', name: t('Vigía', 'Lookout'), desc: t('Los aldeanos huyen solos del peligro y vuelven después.', 'Villagers run from danger on their own and come back later.'), costs: [22], requires: 'chronicle', x: 38, y: 88, icon: 'bell', apply: (m) => { m.autoBell = true; } },
   { id: 'phoenix', name: t('Fénix', 'Phoenix'), desc: t('Una vez por partida, el castillo renace con la mitad de su vida.', 'Once per run, the castle rises again with half of its health.'), costs: [54], requires: 'chronicle', x: 62, y: 88, icon: 'phoenix', apply: (m) => { m.phoenix = true; } },
   { id: 'council', name: t('Consejo', 'Council'), desc: t('Un cambio más de decretos en cada partida.', 'One more decree reroll in each run.'), costs: [18, 42], requires: 'watch', x: 24, y: 88, icon: 'scroll', apply: (m, l) => { m.rerolls += l; } },
-  { id: 'dynasty', name: t('Dinastía', 'Dynasty'), desc: t('×1,1 de carga y de daño y vida de las tropas. No tiene final cercano.', '×1.1 load, troop damage and troop health. It goes on for generations.'), costs: Array.from({ length: 60 }, (_, i) => Math.round(70 * 1.2 ** i)), requires: 'phoenix', x: 76, y: 88, icon: 'crown', apply: (m, l) => { m.carry *= 1.1 ** l; m.troopDamage *= 1.1 ** l; m.troopHp *= 1.1 ** l; } },
+  { id: 'dynasty', name: t('Dinastía', 'Dynasty'), desc: t('×1,13 de carga y de daño y vida de las tropas. No tiene final cercano.', '×1.13 load, troop damage and troop health. It goes on for generations.'), costs: Array.from({ length: 60 }, (_, i) => Math.round(80 * 1.2 ** i)), requires: 'phoenix', x: 76, y: 88, icon: 'crown', apply: (m, l) => { m.carry *= 1.13 ** l; m.troopDamage *= 1.13 ** l; m.troopHp *= 1.13 ** l; } },
 
   // What a conqueror needs, in the corners.
   { id: 'steward', name: t('Senescal', 'Steward'), desc: t('Compra solo las herramientas y la forja cuando cuestan poco. Se puede apagar.', 'Buys tools and forge levels for you when they are cheap. You can turn it off.'), costs: [70], requires: 'foreman', x: 9, y: 12, icon: 'tools', apply: (m) => { m.autoForge = true; } },
@@ -550,6 +552,3 @@ export const CIVS: Civ[] = [
   { id: 'abbasid', name: t('Abasíes', 'Abbasids'), icon: 'book', desc: t('Los aldeanos traen un 60% más. Las tropas tienen un 25% menos de vida.', 'Villagers bring 60% more. Troops have 25% less health.'), apply: (m) => { m.carry *= 1.6; m.troopHp *= 0.75; } },
   { id: 'rus', name: t('Rus', 'Rus'), icon: 'raider', desc: t('Cada enemigo suelta el triple de oro y las torres cuestan la mitad. El castillo tiene un 30% menos de vida.', 'Enemies drop three times the gold and towers cost half. The castle has 30% less health.'), apply: (m) => { m.bounty *= 3; m.towerCost *= 0.5; m.tcHp *= 0.7; } },
 ];
-
-// TEMPORARY, only until the scene and the interface read the land of each run. Do not use in new code.
-export const SITES = LANDS[0].sites;

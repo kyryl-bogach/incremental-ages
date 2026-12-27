@@ -2,15 +2,28 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { perSecond, seconds } from '../src/clock.ts';
 import { BAR, parseBar, PHRASES } from '../src/music.ts';
-import { AGES, baseMods, BOSS_WAVES, FURY, DECREES, SITES, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES } from '../src/sim/data.ts';
-import { Game, STEP } from '../src/sim/game.ts';
+import {
+  AGES, baseMods, BOSS_CALLS, CARAVAN, CASTLE_AGE, CASTLE_HIT, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, MAP, STAGES, STORM, TC, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES, WONDER, WONDER_AT,
+  type EnemyKind,
+} from '../src/sim/data.ts';
+import { Game, PLACES, STEP, type Enemy } from '../src/sim/game.ts';
 import { FEATS } from '../src/sim/feats.ts';
-import { bank, buy, claimFeats, isUnlocked, modsFor, newMeta, parseMeta } from '../src/sim/meta.ts';
+import { awayRate, bank, buy, canStartEra, claimFeats, collectAway, eraCrowns, firstConquest, isOpen, isUnlocked, modsFor, newMeta, parseMeta, startEra } from '../src/sim/meta.ts';
 
 const NO_RECORDS = { bestWave: 0, bestAge: 0 };
+const SITES = LANDS[0].sites;
 const newGame = (change = {}) => new Game({ ...baseMods(), ...change }, NO_RECORDS, 1);
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds / STEP && !g.over; i++) { if (g.offer) g.chooseDecree(0); g.step(); } };
-const rich = (g: Game) => { g.stock = { food: 1e6, wood: 1e6, gold: 1e6 }; };
+const rich = (g: Game) => { g.stock = { food: 1e7, wood: 1e7, gold: 1e7 }; };
+/** The private parts that a test needs to set up a fight. */
+interface Inside { hurtEnemy(e: Enemy, damage: number): void; addEnemy(kind: EnemyKind, at: object, wave: number): void }
+const inside = (g: Game) => g as unknown as Inside;
+const kill = (g: Game, e: Enemy) => { while (e.hp > 0) inside(g).hurtEnemy(e, 1e12); };
+/** Puts one enemy on the map that goes to the castle. */
+const invade = (g: Game, kind: EnemyKind, x: number, y: number, target = -1): Enemy => {
+  inside(g).addEnemy(kind, { x, y, target }, 0);
+  return Object.assign(g.enemies.at(-1)!, { x, y });
+};
 
 test('the same seed gives the same run', () => {
   const play = () => { const g = newGame(); g.trainVillager(); run(g, 90); return JSON.stringify([g.stock, g.enemies, g.villagers, g.tc]); };
@@ -203,14 +216,14 @@ test('saved fist and speech levels improve the rally', () => {
   assert.equal(modsFor({ ...newMeta(), levels: { fist: 4 } }).rallyBonus, 1.4);
 });
 
-test('a cleared wave pays Legacy once, and a record pays more', () => {
+test('a cleared raid pays Legacy once, and a record pays half of its number more', () => {
   const play = (bestWave: number) => {
     const g = new Game({ ...baseMods(), startSoldiers: 2, troopDamage: 1e6 }, { bestWave, bestAge: 0 }, 1);
     run(g, WAVES.first + 24);
+    assert.equal(g.cleared, 1);
     return g.legacy;
   };
-  assert.equal(play(0), 2);
-  assert.equal(play(5), 1);
+  assert.deepEqual([play(0), play(5)], [4, 3]);
 });
 
 test('the phoenix saves the town once', () => {
@@ -224,35 +237,58 @@ test('the phoenix saves the town once', () => {
   assert.equal(g.over, 'defeat');
 });
 
-test('to beat the Khan wins the run', () => {
-  const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 });
-  for (let i = 0; i < 60 * 600 && !g.over; i++) {
-    g.callWave();
-    if (g.offer) g.chooseDecree(0);
-    g.step();
-  }
-  assert.equal(g.over, 'victory');
-  assert.equal(g.cleared, WAVES.last);
+test('a player can go from the first villager to the conquest of each land', () => {
+  LANDS.forEach((place, land) => {
+    const g = new Game({ ...baseMods(), startSoldiers: 12, troopDamage: 1e9, troopHp: 1e9, tcHp: 1e6 }, NO_RECORDS, 1, land);
+    const stages: number[] = [];
+    for (let i = 0; i < 60 * 900 && !g.over; i++) {
+      if (g.choosing) g.chooseLandmark(0);
+      if (g.offer) g.chooseDecree(0);
+      if (i % 600 === 0) { rich(g); g.ageUp(); g.buildWonder(); }
+      g.step();
+      for (const e of g.events) if (e.type === 'wonder' && e.what === 'done') stages.push(e.stage);
+      g.events.length = 0;
+    }
+    assert.equal(g.over, 'victory', place.id);
+    assert.deepEqual(stages, [1, 2, 3, 4]);
+    assert.ok(g.legacy >= CONQUEST);
+  });
 });
 
-test('every tree node is reachable and changes something', () => {
-  const meta = newMeta();
-  meta.legacy = 1e6;
-  for (let left = TREE.length; left > 0; left--) {
-    const node = TREE.find((n) => isUnlocked(meta, n) && !meta.levels[n.id]);
-    assert.ok(node, 'a node has no path from the root');
-    const before = JSON.stringify(modsFor(meta));
-    assert.ok(buy(meta, node));
-    assert.notEqual(JSON.stringify(modsFor(meta)), before, node.id);
+test('every node of both trees is reachable and changes something', () => {
+  // The rules of the saved progress read these two.
+  const elsewhere = ['lineage', 'memory'];
+  for (const [nodes, purse] of [[TREE, 'legacy'], [CROWNS, 'crowns']] as const) {
+    const meta = newMeta(), owned = purse === 'legacy' ? meta.levels : meta.crownLevels;
+    meta[purse] = 1e6;
+    for (let left = nodes.length; left > 0; left--) {
+      const node = nodes.find((n) => isUnlocked(meta, n, purse) && !owned[n.id]);
+      assert.ok(node, 'a node has no path from the root');
+      const before = JSON.stringify(modsFor(meta));
+      assert.ok(buy(meta, node, purse));
+      if (!elsewhere.includes(node.id)) assert.notEqual(JSON.stringify(modsFor(meta)), before, node.id);
+    }
   }
 });
 
 test('a save survives the round trip, and a broken save is refused', () => {
   const meta = newMeta();
-  meta.legacy = 50;
+  Object.assign(meta, { legacy: 50, era: 2, crowns: 9, conquered: 3, land: 2, civ: CIVS[2].id, best: [9, 8, 7, 0, 0], seen: 5, feats: ['blood'] });
   buy(meta, TREE[0]);
+  buy(meta, CROWNS[0], 'crowns');
   assert.deepEqual(parseMeta(JSON.stringify(meta)), meta);
-  for (const bad of ['', '{', 'null', '{"v":2}', '{"v":1,"levels":{},"legacy":"x"}']) assert.equal(parseMeta(bad), null);
+  for (const bad of ['', '{', 'null', '{"v":2}', '{"v":3,"levels":{},"legacy":0,"runs":0,"wins":0}', '{"v":1,"levels":{},"legacy":"x"}']) assert.equal(parseMeta(bad), null);
+  // Strange values become safe ones.
+  const odd = parseMeta(JSON.stringify({ ...meta, conquered: 99, land: 99, civ: 'gone', best: 'x', era: -1, levels: { hearth: 99, gone: 3 } }))!;
+  assert.deepEqual([odd.conquered, odd.land, odd.civ, odd.best, odd.era, odd.levels], [5, 4, CIVS[0].id, [0, 0, 0, 0, 0], 0, { hearth: 3 }]);
+});
+
+test('a save of the first version keeps its progress, and its victory is the conquest of the Valley', () => {
+  const old = { v: 1, legacy: 120, levels: { hearth: 3, edge: 2 }, bestWave: 15, bestAge: 3, runs: 20, wins: 2, maxFury: 2, fury: 1, feats: ['blood', 'khan'] };
+  const meta = parseMeta(JSON.stringify(old))!;
+  assert.deepEqual([meta.v, meta.legacy, meta.levels, meta.conquered, meta.land, meta.best, meta.runs, meta.wins, meta.feats], [2, 120, old.levels, 1, 1, [15, 0, 0, 0, 0], 20, 2, old.feats]);
+  const lost = parseMeta(JSON.stringify({ ...old, wins: 0 }))!;
+  assert.deepEqual([lost.conquered, lost.land], [0, 0]);
 });
 
 /** A game in the last age, with no raid on the way. */
@@ -263,7 +299,7 @@ function lateGame(): Game {
   rich(g);
   return g;
 }
-const units = (change: object) => ({ raider: 0, outrider: 0, ram: 0, warlord: 0, khan: 0, ...change });
+const units = (change: object) => ({ ...Object.fromEntries(Object.keys(ENEMY).map((kind) => [kind, 0])), ...change }) as Record<EnemyKind, number>;
 const raid = (g: Game, site: number) => { g.next = { ...g.next, eta: 0, groups: [{ target: site, x: SITES[site].x, y: 20, units: units({ raider: 4 }) }] }; };
 
 test('each age gives a banner, and the army splits into equal mixed squads', () => {
@@ -364,33 +400,320 @@ test('two choices at the same time come one after the other', () => {
   assert.equal(g.stopped, false);
 });
 
-test('a warlord leads the raids 5 and 10, and the Khan the last one', () => {
-  const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 }), bosses: [number, string][] = [];
-  for (let seen = 0; !g.over;) {
+test('a warlord leads every fifth raid, and no other raid', () => {
+  const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 });
+  for (let seen = 0; g.next.n < 22;) {
     if (g.next.n !== seen) {
       seen = g.next.n;
-      for (const it of g.next.groups) for (const kind of ['warlord', 'khan'] as const) if (it.units[kind]) bosses.push([seen, kind]);
+      const warlords = g.next.groups.reduce((n, it) => n + it.units.warlord, 0);
+      assert.equal(warlords > 0, isWarlordWave(seen), `raid ${seen}`);
+      assert.ok(g.next.groups.every((it) => (Object.keys(it.units) as EnemyKind[]).every((kind) => !ENEMY[kind].boss || it.units[kind] === 0)));
     }
     g.callWave();
     if (g.offer) g.chooseDecree(0);
     g.step();
   }
-  assert.deepEqual([...new Set(bosses.map((b) => b.join(' ')))], [...BOSS_WAVES.map((n) => `${n} warlord`), `${WAVES.last} khan`]);
 });
 
-test('a victory gives a fury, and a fury makes the next run harder and richer', () => {
+test('a conquest opens the next land and pays once in each era', () => {
   const meta = newMeta(), g = newGame();
+  assert.deepEqual([isOpen(meta, 0), isOpen(meta, 1), isOpen(meta, -1)], [true, false, false]);
   g.over = 'victory';
-  bank(meta, g);
-  assert.deepEqual([meta.wins, meta.maxFury, meta.fury], [1, 1, 0]);
-  meta.fury = 1;
-  const m = modsFor(meta);
-  assert.equal(m.enemyHp, FURY.hp);
-  assert.ok(m.legacy > 1);
-  // A save from the first version has no maxFury.
-  const { maxFury, fury, feats, ...old } = meta;
-  assert.deepEqual([parseMeta(JSON.stringify(old))!.maxFury, parseMeta(JSON.stringify(old))!.feats], [1, []]);
-  assert.equal(parseMeta(JSON.stringify({ ...meta, fury: 9 }))!.fury, 1);
+  assert.equal(bank(meta, g), true);
+  assert.deepEqual([meta.conquered, meta.wins, meta.legacy, isOpen(meta, 1), isOpen(meta, 2)], [1, 1, firstConquest(g), true, false]);
+  assert.equal(bank(meta, g), false, 'the same land again');
+  assert.deepEqual([meta.conquered, meta.wins, meta.legacy], [1, 2, firstConquest(g)]);
+});
+
+test('each land and each era are harder and richer', () => {
+  const meta = newMeta();
+  LANDS.slice(1).forEach((_, i) => {
+    const a = modsFor(meta, i), b = modsFor(meta, i + 1);
+    assert.ok(b.enemyHp > a.enemyHp && b.enemyDamage > a.enemyDamage && b.bigCost > a.bigCost && b.legacy > a.legacy);
+  });
+  const era = modsFor({ ...meta, era: 1 }, 0);
+  assert.deepEqual([era.enemyHp, era.enemyDamage, era.bigCost, era.legacy], [ERA.hp, ERA.damage, ERA.cost, ERA.legacy]);
+});
+
+test('a New Era needs all the lands, pays crowns, and keeps what the Memory saves', () => {
+  const meta = newMeta();
+  Object.assign(meta, { legacy: 900, levels: { hearth: 3, bags: 1 }, conquered: LANDS.length - 1, feats: ['blood'], land: 3, best: [9, 9, 9, 9, 9] });
+  assert.equal(startEra(meta), false);
+  meta.conquered = LANDS.length;
+  assert.ok(canStartEra(meta));
+  const crowns = eraCrowns(meta);
+  assert.ok(startEra(meta));
+  assert.deepEqual([meta.era, meta.crowns, meta.legacy, meta.levels, meta.conquered, meta.land, meta.best, meta.feats], [1, crowns, 0, {}, 0, 0, [0, 0, 0, 0, 0], ['blood']]);
+  Object.assign(meta, { levels: { hearth: 3, bags: 1 }, crownLevels: { memory: 2 }, conquered: LANDS.length });
+  assert.ok(startEra(meta));
+  assert.deepEqual([meta.levels, meta.crownLevels], [{ hearth: 2, bags: 1 }, { memory: 2 }]);
+  assert.ok(eraCrowns(meta) > crowns);
+});
+
+test('the lands pay Legacy for the time away, with a limit, and never twice', () => {
+  const hour = 3_600_000, meta = newMeta();
+  assert.equal(collectAway(meta, 1000), 0, 'no land, no tribute');
+  meta.conquered = 2;
+  meta.seen = 1000;
+  const rate = awayRate(meta);
+  assert.equal(collectAway(meta, 1000 + 2 * hour), 2 * rate);
+  assert.equal(collectAway(meta, 1000 + 2 * hour), 0);
+  // A short visit does not lose the part of a point.
+  collectAway(meta, 1001 + 2 * hour);
+  assert.equal(meta.seen, 1000 + 2 * hour);
+  assert.equal(collectAway(meta, 1000 + 500 * hour), 10 * rate);
+  assert.equal(collectAway(meta, 5), 0, 'a clock that goes back');
+  assert.equal(meta.seen, 5);
+});
+
+// ---- The castle and the Wonder ----
+
+test('no single hit takes more than a small part of the castle', () => {
+  const g = newGame({ startVillagers: 0, enemyDamage: 1e6, towerDamage: 0 });
+  g.next.eta = 1e9;
+  invade(g, 'ram', TC.x + 40, TC.y);
+  run(g, 0.1);
+  assert.ok(Math.abs(g.tc.hp / g.tc.maxHp - (1 - CASTLE_HIT)) < 1e-9);
+});
+
+test('each age makes the castle stronger', () => {
+  const g = newGame(), { maxHp } = g.tc;
+  rich(g);
+  g.ageUp();
+  g.chooseLandmark(0);
+  assert.ok(Math.abs(g.tc.maxHp - maxHp * CASTLE_AGE) < 1e-9);
+  assert.equal(g.tc.hp, g.tc.maxHp);
+});
+
+test('a soldier goes for the ram before a nearer raider', () => {
+  const g = newGame({ startVillagers: 0, startSoldiers: 1, towerDamage: 0, enemyDamage: 0 });
+  g.next.eta = 1e9;
+  const s = g.troops[0], at = { x: g.banners[0].x, y: g.banners[0].y };
+  Object.assign(s, at);
+  const ram = invade(g, 'ram', at.x + 26, at.y), raider = invade(g, 'raider', at.x - 20, at.y);
+  g.step();
+  assert.ok(ram.hp < ram.maxHp);
+  assert.equal(raider.hp, raider.maxHp);
+});
+
+test('a squad with nothing to do helps the castle', () => {
+  const g = newGame({ startVillagers: 0, startSoldiers: 3, towerDamage: 0 });
+  g.next.eta = 1e9;
+  g.moveBanner(0, { x: 60, y: 60 });
+  for (const t of g.troops) Object.assign(t, { x: 60, y: 60 });
+  const ram = invade(g, 'ram', TC.x + 60, TC.y);
+  run(g, 14);
+  assert.ok(ram.hp < ram.maxHp);
+});
+
+test('the Wonder waits for the last age, and each stage gives its power when it stands', () => {
+  const early = newGame();
+  rich(early);
+  assert.equal(early.wonderCost, null);
+  assert.equal(early.buildWonder(), false);
+
+  const g = lateGame(), { maxHp } = g.tc, { carry } = g.mods;
+  g.mods.troopDamage = 0;
+  g.mods.towerDamage = 0;
+  g.mods.enemyDamage = 0;
+  const first = g.wonderCost!;
+  assert.deepEqual(first, WONDER.cost);
+  assert.ok(g.buildWonder());
+  assert.ok(g.enemies.length > 0 && g.enemies.every((e) => e.target === -1 && e.wave === 0), 'the horde answers');
+  assert.equal(g.wonderCost, null);
+  assert.equal(g.buildWonder(), false, 'one stage at a time');
+  assert.equal(g.wonder.stage, 0);
+  g.enemies = [];
+  run(g, WONDER.time + 0.1);
+  assert.equal(g.wonder.stage, 1);
+  assert.equal(g.tc.maxHp, maxHp * 2);
+  g.tc.hp = 100;
+  run(g, 1);
+  assert.ok(g.tc.hp > 100, 'it repairs itself');
+  rich(g);
+  assert.ok(g.wonderCost!.wood! > first.wood!);
+  g.buildWonder(); g.enemies = []; run(g, WONDER.time + 0.1);
+  assert.equal(g.mods.carry, carry * 2);
+});
+
+test('the great ballista hits the strongest enemy, and a boss only a little', () => {
+  const g = newGame({ ballista: true, startVillagers: 0, towerDamage: 0 });
+  g.next.eta = 1e9;
+  const weak = invade(g, 'raider', 100, 100), strong = invade(g, 'ram', 1200, 600);
+  g.step();
+  assert.equal(weak.hp, weak.maxHp);
+  assert.ok(Math.abs(strong.hp / strong.maxHp - (1 - WONDER.bolt.part)) < 1e-9);
+  const boss = invade(g, 'khan', 1200, 100);
+  run(g, WONDER.bolt.period + STEP);
+  assert.ok(Math.abs(boss.hp / boss.maxHp - (1 - WONDER.bolt.boss)) < 1e-9);
+});
+
+test('the Crown brings the boss, no raid comes after him, and his fall wins the land once', () => {
+  const g = lateGame();
+  g.wonder.stage = STAGES.length - 1;
+  g.buildWonder();
+  assert.equal(g.enemies.length, 0, 'no answer to the last stage');
+  run(g, WONDER.time + 0.1);
+  const boss = g.enemies.find((e) => e.kind === 'khan')!;
+  assert.ok(boss && g.final);
+  assert.equal(g.canCall, false);
+  g.next.eta = 0;
+  g.step();
+  assert.ok(g.enemies.every((e) => e.wave === 0));
+  const { legacy } = g;
+  kill(g, boss);
+  assert.equal(g.over, 'victory');
+  assert.equal(g.legacy, legacy + CONQUEST);
+});
+
+test('a boss calls for help twice, and the Great Khan rises once', () => {
+  const g = new Game(baseMods(), NO_RECORDS, 1, 4);
+  g.next.eta = 1e9;
+  const boss = invade(g, 'greatkhan', 100, 100), first = boss.maxHp;
+  const calls = () => g.events.filter((e) => e.type === 'bossCalls').length;
+  for (const part of BOSS_CALLS) inside(g).hurtEnemy(boss, boss.hp - boss.maxHp * part + 1);
+  assert.equal(calls(), BOSS_CALLS.length);
+  assert.ok(g.enemies.length > 1);
+  inside(g).hurtEnemy(boss, 1e12);
+  assert.equal(g.over, null);
+  assert.ok(boss.hp > 0 && boss.maxHp < first);
+  assert.equal(g.events.filter((e) => e.type === 'bossRises').length, 1);
+  inside(g).hurtEnemy(boss, 1e12);
+  assert.equal(g.over, 'victory');
+});
+
+// ---- The lands ----
+
+test('each land has six sites that fit on the map, apart from the town and the Wonder', () => {
+  const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  LANDS.forEach(({ id, sites }, land) => {
+    assert.equal(sites.length, 6);
+    assert.deepEqual(sites.slice(0, 3).map((s) => [s.resource, s.rich]), [['food', false], ['wood', false], ['gold', false]], id);
+    assert.deepEqual(new Set(sites.slice(3).map((s) => s.resource)).size, 3, id);
+    sites.forEach((s, i) => {
+      assert.ok(s.x > 90 && s.x < MAP.w - 90 && s.y > 80 && s.y < MAP.h - 80, `${id} ${i}`);
+      assert.ok(d(s, TC) > 130 && d(s, WONDER_AT) > 130, `${id} ${i}`);
+      for (const other of sites.slice(i + 1)) assert.ok(d(s, other) > 170, `${id} ${i}`);
+    });
+    assert.equal(PLACES[land].camps.length, 6);
+  });
+});
+
+test('all the raids of the desert enter through its two passes', () => {
+  const g = new Game({ ...baseMods(), startSoldiers: 12, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 }, NO_RECORDS, 3, 3);
+  const { passes } = LANDS[3];
+  while (g.next.n < 14) {
+    for (const it of g.next.groups) assert.ok(passes!.some((p) => p.x === it.x && p.y === it.y));
+    g.callWave();
+    if (g.offer) g.chooseDecree(0);
+    g.step();
+  }
+});
+
+test('a storm of the north slows the walk and the work, and then it ends', () => {
+  const g = new Game({ ...baseMods(), tcHp: 1e6 }, NO_RECORDS, 1, 2);
+  g.next.eta = 1e9;
+  const calm = g.yieldOf(0, false);
+  run(g, STORM.every + 0.1);
+  assert.ok(g.storm > 0);
+  assert.equal(g.yieldOf(0, false), calm * STORM.work);
+  run(g, STORM.time);
+  assert.equal(g.storm, 0);
+  assert.equal(newGame().place.storms, undefined);
+});
+
+test('the steppe gives riders one age earlier and cheaper', () => {
+  const steppe = new Game(baseMods(), NO_RECORDS, 1, 1), valley = newGame();
+  assert.deepEqual([steppe.ageOf('rider'), valley.ageOf('rider')], [1, 2]);
+  assert.ok(steppe.troopCost('rider').food! < valley.troopCost('rider').food!);
+});
+
+test('no raid is too large for the map or for a phone', () => {
+  LANDS.forEach((_, land) => {
+    const g = new Game({ ...baseMods(), startSoldiers: 12, troopDamage: 1e12, troopHp: 1e12, tcHp: 1e12 }, NO_RECORDS, 5, land);
+    while (g.next.n < 40) {
+      const size = g.next.groups.reduce((n, it) => n + Object.values(it.units).reduce((a, b) => a + b, 0), 0);
+      assert.ok(size > 0 && size <= WAVES.largest + 20, `${LANDS[land].id}, raid ${g.next.n}: ${size}`);
+      g.callWave();
+      if (g.offer) g.chooseDecree(0);
+      for (const e of g.enemies) kill(g, e);
+      g.step();
+    }
+  });
+});
+
+// ---- The march, the tribute and the helpers ----
+
+test('the army that marches takes all the decrees and a mix of troops', () => {
+  const g = lateGame();
+  g.decrees = { drill: 2, levy: 1 };
+  for (let i = 0; i < 9; i++) for (const kind of TROOP_KINDS) { rich(g); g.trainTroop(kind); }
+  const march = g.marchAway();
+  assert.equal(march.troops.length, g.mods.marchTroops);
+  assert.deepEqual(new Set(march.troops), new Set(TROOP_KINDS));
+  const next = new Game(baseMods(), NO_RECORDS, 1, 1, march);
+  assert.equal(next.troops.length, march.troops.length);
+  assert.deepEqual(next.decrees, g.decrees);
+  assert.ok(Math.abs(next.mods.troopDamage - 1.25 ** 2) < 1e-9);
+  // The two runs do not share the decrees.
+  next.decrees.drill = 3;
+  assert.equal(march.decrees.drill, 2);
+});
+
+test('the conquered lands send caravans', () => {
+  assert.deepEqual(modsFor(newMeta()).tribute, { food: 0, wood: 0, gold: 0 });
+  const mods = modsFor({ ...newMeta(), conquered: 2, levels: { caravans: 1 } }, 0);
+  const g = new Game({ ...mods, startVillagers: 0 }, NO_RECORDS, 1);
+  g.next.eta = 1e9;
+  const before = { ...g.stock };
+  run(g, CARAVAN.every + 0.1);
+  const goods = Math.round((CARAVAN.amount + CARAVAN.amount * CARAVAN.growth) * 1.6);
+  for (const r of ['food', 'wood', 'gold'] as const) assert.equal(g.stock[r] - before[r], goods);
+});
+
+test('the helpers buy only what is cheap', () => {
+  const g = newGame({ autoForge: true, autoArmy: true, startVillagers: 0 });
+  g.next.eta = 1e9;
+  g.stock = { food: 90, wood: 0, gold: 90 };
+  g.step();
+  assert.deepEqual([g.tools, g.forge, g.troops.length], [0, 0, 0]);
+  g.stock = { food: 1000, wood: 1000, gold: 1000 };
+  run(g, 1);
+  assert.ok(g.tools > 0 && g.forge > 0 && g.troops.length > 0);
+  assert.ok(g.stock.gold * 0.2 < g.toolsCost.gold! && g.stock.gold > g.toolsCost.gold!, 'they stop while some gold is left');
+});
+
+test('the king goes where the player rallies, and comes back after a fall', () => {
+  const g = newGame({ king: 1 });
+  g.next.eta = 1e9;
+  const king = g.troops[0];
+  assert.deepEqual([king.kind, king.squad], ['king', -1]);
+  assert.equal(g.click(SITES[0]), 'rally');
+  run(g, 4);
+  assert.ok(Math.hypot(king.x - SITES[0].x, king.y - SITES[0].y) < 20);
+  king.hp = -1e9;
+  g.step();
+  assert.equal(g.count('king'), 0);
+  assert.ok(g.kingIn > 0);
+  run(g, 23);
+  assert.equal(g.count('king'), 1);
+  assert.equal(g.kingIn, 0);
+});
+
+test('the crowns change the start of a run', () => {
+  const start = (crownLevels: Record<string, number>, civ = CIVS[0].id) => new Game(modsFor({ ...newMeta(), crownLevels, civ }), NO_RECORDS, 1);
+  const g = start({ heritage: 1, oracle: 2 });
+  assert.ok(g.choosing && !g.offer);
+  g.chooseLandmark(0);
+  assert.equal(g.age, 1);
+  assert.ok(g.offer);
+  g.chooseDecree(0);
+  assert.ok(g.offer, 'the second decree');
+  g.chooseDecree(0);
+  assert.equal(g.stopped, false);
+  // A people counts only with its crown.
+  assert.equal(start({}, 'english').mods.archerDamage, 1);
+  assert.equal(start({ lineage: 1 }, 'english').mods.archerDamage, 1.6);
 });
 
 test('a feat pays once', () => {
@@ -409,17 +732,19 @@ function randomOrder(g: Game, next: () => number): void {
     () => g.trainVillager(), () => g.trainTroop(TROOP_KINDS[Math.floor(next() * 3)]), () => g.buyTools(), () => g.buyForge(), () => g.ageUp(),
     () => g.chooseLandmark(next() < 0.5 ? 0 : 1), () => g.chooseDecree(Math.floor(next() * 4)), () => g.reroll(), () => g.send(site), () => g.recall(site),
     () => g.buildCamp(site), () => g.buildTower(site), () => g.moveBanner(Math.floor(next() * g.banners.length), p), () => g.order(p), () => g.click(g.chest ?? p),
-    () => { if (next() < 0.1) g.toggleBell(); }, () => { if (next() < 0.05) g.callWave(); },
+    () => { if (next() < 0.1) g.toggleBell(); }, () => { if (next() < 0.05) g.callWave(); }, () => g.buildWonder(), () => { if (next() < 0.02) rich(g); },
   ];
   orders[Math.floor(next() * orders.length)]();
 }
 
 test('random orders never break a run, and a saved run continues the same way', () => {
-  for (let seed = 1; seed <= 12; seed++) {
+  let stages = 0, bosses = 0;
+  for (let seed = 1; seed <= 15; seed++) {
     let state = seed;
     const next = () => { state = Math.imul(state, 48271) % 2147483647; return Math.abs(state) / 2147483647; };
-    const change = seed % 3 ? { troopDamage: 6, troopHp: 5, carry: 4, phoenix: true, autoBell: seed % 2 === 0, autoTrain: seed % 4 === 0 } : {};
-    let g = newGame(change), copy: Game | null = null;
+    const change = seed % 3 ? { troopDamage: 40, troopHp: 30, carry: 4, tcHp: 5, phoenix: true, king: seed % 2, autoArmy: seed % 5 === 0, autoForge: true, autoBell: seed % 2 === 0, autoTrain: seed % 4 === 0, headStart: seed % 7 === 0, tribute: { food: 40, wood: 40, gold: 40 } } : {};
+    const land = seed % LANDS.length;
+    let g = new Game({ ...baseMods(), ...change }, NO_RECORDS, seed, land), copy: Game | null = null;
     for (let i = 0; i < 60 * 300 && !g.over; i++) {
       if (i % 11 === 0) {
         const before = state;
@@ -432,10 +757,11 @@ test('random orders never break a run, and a saved run continues the same way', 
         if (copy) assert.equal(copy.save(), g.save(), `seed ${seed}, step ${i}`);
         copy = Game.load(g.save());
         assert.ok(copy);
-        const numbers = [...Object.values(g.stock), g.tc.hp, g.legacy, ...g.villagers.flatMap((v) => [v.x, v.y]), ...g.troops.flatMap((t) => [t.x, t.y, t.hp]), ...g.enemies.flatMap((e) => [e.x, e.y, e.hp])];
+        const numbers = [...Object.values(g.stock), g.tc.hp, g.legacy, g.wonder.left, g.wonder.stage, g.storm, g.kingIn, ...g.villagers.flatMap((v) => [v.x, v.y]), ...g.troops.flatMap((t) => [t.x, t.y, t.hp]), ...g.enemies.flatMap((e) => [e.x, e.y, e.hp])];
         assert.ok(numbers.every(Number.isFinite), `seed ${seed}, step ${i}`);
         assert.ok(Object.values(g.stock).every((n) => n >= 0));
-        SITES.forEach((_, s) => assert.ok(g.workers(s) <= g.slots(s)));
+        g.map.forEach((_, s) => assert.ok(g.workers(s) <= g.slots(s)));
+        assert.ok(g.wonder.stage <= STAGES.length);
         assert.ok(g.troops.every((t) => t.squad < g.banners.length));
         assert.equal(g.banners.length, g.age + 1);
         assert.ok(g.age <= AGES.length);
@@ -443,14 +769,17 @@ test('random orders never break a run, and a saved run continues the same way', 
       g.events.length = 0;
       if (copy) copy.events.length = 0;
     }
+    stages += g.wonder.stage;
+    if (g.final) bosses++;
   }
+  assert.ok(stages > 10 && bosses > 2, `the orders reach the Wonder: ${stages} stages, ${bosses} bosses`);
 });
 
 test('a broken saved run is refused', () => {
-  for (const bad of ['', '{', 'null', '{"v":0,"run":{}}', '{"v":1}', '{"v":1,"run":{}}', '{"v":1,"run":{"time":1,"villagers":[]}}']) assert.equal(Game.load(bad), null);
+  for (const bad of ['', '{', 'null', '{"v":1,"run":{}}', '{"v":2}', '{"v":2,"run":{}}', '{"v":2,"run":{"time":1,"land":0,"villagers":[]}}']) assert.equal(Game.load(bad), null);
   const saved = (change: object) => { const it = JSON.parse(newGame().save()); Object.assign(it.run, change); return JSON.stringify(it); };
   assert.ok(Game.load(saved({})));
-  for (const bad of [{ next: null }, { mods: {} }, { offer: ['gone'] }, { decrees: { gone: 1 } }, { stock: { food: null, wood: 1, gold: 1 } }]) assert.equal(Game.load(saved(bad)), null);
+  for (const bad of [{ next: null }, { mods: {} }, { land: 9 }, { wonder: {} }, { offer: ['gone'] }, { decrees: { gone: 1 } }, { stock: { food: null, wood: 1, gold: 1 } }]) assert.equal(Game.load(saved(bad)), null);
 });
 
 test('each bar of the music has six beats and a chord', () => {
@@ -476,7 +805,7 @@ test('early calls stop at two raids on the map, and each raid pays its call once
 test('a raid counts only after the ones before it', () => {
   const g = newGame({ tcHp: 1e9 });
   g.callWave(); g.step(); g.callWave(); g.step();
-  const beat = (n: number) => { for (const e of g.enemies) if (e.wave === n) (g as unknown as { hurtEnemy(e: object, d: number): void }).hurtEnemy(e, 1e9); g.step(); };
+  const beat = (n: number) => { for (const e of g.enemies) if (e.wave === n) kill(g, e); g.step(); };
   beat(2);
   assert.deepEqual([g.cleared, g.offer], [0, null]);
   beat(1);
