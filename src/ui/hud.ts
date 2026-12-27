@@ -343,6 +343,9 @@ export class Hud {
     setClass($('#raid'), 'urgent', !done && next.eta < 7);
     $('#call').hidden = done;
     setHtml($('#call-gold'), `${icon('coin', 2)}+${g.callBonus}`);
+    // The hint is at the top with a mouse and at the bottom with touch. It changes sides when it would cover a warning.
+    const covers = (top: boolean) => !done && next.groups.some((it) => (top ? it.y < 48 : it.y > MAP.h - 34) && Math.abs(it.x - MAP.w / 2) < 480);
+    setClass($('#hint'), 'flip', covers(!touch) && !covers(touch));
     this.entries.forEach((el, i) => {
       const group = next.groups[i];
       el.hidden = done || !group;

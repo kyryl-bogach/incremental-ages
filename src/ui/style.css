@@ -124,6 +124,7 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 #hint { position: absolute; left: 50%; top: 98px; translate: -50% 0; border-image-source: var(--f-paper); color: var(--ink); font-size: 24px; padding: 2px 10px; text-align: center; width: max-content; max-width: min(980px, 94%); }
 .pointed { animation: point .7s infinite alternate; }
 @keyframes point { from { box-shadow: 0 0 0 0 var(--gold); } to { box-shadow: 0 0 0 7px rgb(255 216 77 / .85); } }
+@media (min-width: 1261px) { body:not(.touch) #hint.flip { top: auto; bottom: 128px; } }
 #banner { position: absolute; left: 50%; top: 26%; translate: -50% 0; font: 400 104px/1 'Jacquard 24', serif; white-space: nowrap; text-shadow: 0 5px 0 var(--night), 5px 0 0 var(--night), -5px 0 0 var(--night), 0 -5px 0 var(--night), 0 12px 0 rgb(11 22 28 / .5); animation: banner 1.8s both; }
 #banner.danger { color: #ff7a62; }
 #banner.good, #banner.frenzy { color: var(--gold); }
@@ -369,6 +370,8 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 
   #hint, .idle { left: 50%; top: auto; bottom: 1px; max-width: calc(100% - var(--rail) * 2 - 6px); font-size: 17px; line-height: 17px; padding: 0 3px; border-width: 6px; border-image-width: 6px; }
   #hud .idle { top: var(--strip); bottom: auto; min-height: 44px; }
+  #hint.flip { top: calc(var(--strip) + 1px); bottom: auto; }
+  #hud:has(.idle:not([hidden])) #hint.flip { top: calc(var(--strip) + 46px); }
   #hud:has(#rally.on, #flags .on) .idle { display: none; }
   #banner { font-size: min(6vw, 54px); }
   #tip { left: 50%; top: 50%; translate: -50% -50%; font-size: 18px; line-height: 18px; }
