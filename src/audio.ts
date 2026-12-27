@@ -125,3 +125,7 @@ export function playEvent(e: GameEvent): void {
 export function playBuy(level: number): void { chord([392, 494, 587, 784].map((n) => n * 1.06 ** (level * 2)), 0.15, 0.05, 0.4); }
 export function playFeat(): void { chord([784, 988, 1175, 1568], 0.12, 0.06, 0.35); }
 export function playVictory(): void { chord([262, 392, 523, 659, 784, 1047, 1319], 0.24, 0.13, 1.3); }
+/** The music changes with the place: a land, the last battle, or the menus. */
+export type Mood = 'valley' | 'steppe' | 'north' | 'desert' | 'horde' | 'boss' | 'menu';
+export function setMood(mood: Mood): void { void mood; }
+export function playEra(): void { playVictory(); }

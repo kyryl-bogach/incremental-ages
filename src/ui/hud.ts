@@ -1,6 +1,6 @@
 import { t } from '../language.ts';
 import { perSecond, seconds } from '../clock.ts';
-import { AGES, FORGE, MAP, RALLY, RESOURCES, RESOURCE_NAME, SITES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVES, WAVE_NAME, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
+import { AGES, FORGE, MAP, RALLY, RESOURCES, RESOURCE_NAME, SITES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
 import { landscapeMap, type View } from '../render/view.ts';
 import { icon, type SpriteName } from '../render/sprites.ts';
@@ -119,7 +119,7 @@ export class Hud {
       });
     }
     $('#raid').innerHTML = `
-      <div class="track">${Array.from({ length: WAVES.last }, (_, i) => `<i>${i === WAVES.last - 1 ? icon('skull', 2) : ''}</i>`).join('')}</div>
+      <div class="track">${Array.from({ length: 15 }, () => '<i></i>').join('')}</div>
       <div class="raid-main"><b id="eta"></b><div><strong id="wave-title"></strong><span id="wave-who"></span></div>
       <button id="call" class="btn"><span>${t('Adelantar', 'Call early')}</span><span class="cost" id="call-gold"></span><kbd>V</kbd></button></div>`;
     setTip($('#call'), () => t('<b>Adelantar el asalto</b>Viene ya mismo, y el tiempo que ahorras se te paga en oro. No puedes si ya hay dos asaltos en el mapa.', '<b>Call early</b>Start the raid now. Earn gold for the time you save. You cannot call with two raids on the map.'));
@@ -257,6 +257,9 @@ export class Hud {
     });
   }
 
+  /** Builds the signs of the land. Call it when a run opens. */
+  setLand(g: Game): void { void g; }
+
   selectSite(site: number): void {
     if (!touch) return;
     setClass($('#dock'), 'site-open', site >= 0);
@@ -380,7 +383,7 @@ export class Hud {
   }
 
   private updateRaid(g: Game, speed: number): void {
-    const { next } = g, done = next.n > WAVES.last;
+    const { next } = g, done = g.final;
     const eta = Math.ceil(seconds(next.eta, speed));
     setClass($('#raid'), 'urgent', !done && next.eta < 7);
     // With a full map the button waits, and a dead button without a reason would look broken.
@@ -432,7 +435,7 @@ export class Hud {
   }
 
   private updateSigns(g: Game): void {
-    const targets = new Set(g.next.n > WAVES.last ? [] : g.next.groups.map((it) => it.target));
+    const targets = new Set(g.final ? [] : g.next.groups.map((it) => it.target));
     this.signs.forEach((p, i) => {
       const { camp, tower } = g.sites[i], s = SITES[i], n = g.workers(i);
       const one = perSecond(g.yieldOf(i, camp !== null)), threat = targets.has(i);

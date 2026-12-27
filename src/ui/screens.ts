@@ -1,10 +1,10 @@
 import './screens.css';
 import { LANGUAGE, switchLanguage, t } from '../language.ts';
 import { seconds } from '../clock.ts';
-import { AGES, baseMods, FURY, DECREES, RARITY, TREE, WAVES, type Mods, type TreeNode } from '../sim/data.ts';
+import { AGES, baseMods, CROWNS, DECREES, LANDS, RARITY, TREE, type Mods, type TreeNode } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
-import { buy, canBuy, isUnlocked, levelOf, nextCost, type Meta } from '../sim/meta.ts';
+import { buy, canBuy, isOpen, isUnlocked, levelOf, nextCost, type Meta, type Purse } from '../sim/meta.ts';
 import { icon } from '../render/sprites.ts';
 import { keeps } from '../store.ts';
 import { $, decimal, touch } from './dom.ts';
@@ -50,32 +50,17 @@ const ICON_SCALE: Record<string, number> = {
 };
 const picture = (name: string, scale = 4) => icon(name, Math.min(scale, ICON_SCALE[name] ?? scale));
 
-/** The difficulty of the next run. It appears after the first victory. */
-const furyHtml = (meta: Meta) => (meta.maxFury === 0 ? '' : '<div class="fury"></div>');
-function furyPicker(root: HTMLElement, meta: Meta, changed: () => void): void {
-  const box = root.querySelector<HTMLElement>('.fury');
-  if (!box) return;
-  const n = meta.fury, times = (k: number) => `×${k.toFixed(2).replace('.', LANGUAGE === 'es' ? ',' : '.')}`;
-  box.innerHTML = `<button class="btn" data-go="less" aria-label="${t('Menos furia', 'Less fury')}" ${n === 0 ? 'disabled' : ''}>−</button>
-    <div><b>${icon('skull', 2)}${n === 0 ? t('Horda normal', 'Normal horde') : t(`Furia ${n}`, `Fury ${n}`)}</b>
-    <small>${n === 0 ? t('Sube la furia para ganar más Legado', 'Raise the fury to earn more Legacy') : t(`Vida ${times(FURY.hp ** n)}. Daño ${times(FURY.damage ** n)}. Legado ${times(1 + FURY.legacy * n)}`, `Health ${times(FURY.hp ** n)}. Damage ${times(FURY.damage ** n)}. Legacy ${times(1 + FURY.legacy * n)}`)}</small></div>
-    <button class="btn" data-go="more" aria-label="${t('Más furia', 'More fury')}" ${n >= meta.maxFury ? 'disabled' : ''}>+</button>`;
-  const set = (to: number) => { meta.fury = to; changed(); furyPicker(root, meta, changed); };
-  on(box, 'less', () => set(n - 1));
-  on(box, 'more', () => set(n + 1));
-}
+export interface TitleActions { play: () => void; tree: () => void; feats: () => void; resume: (() => void) | null }
 
-export interface TitleActions { play: () => void; tree: () => void; feats: () => void; changed: () => void; resume: (() => void) | null }
-
-/** `saved` is the raid of the run that waits, or null. */
-export function showTitle(meta: Meta, saved: number | null, go: TitleActions): void {
+/** `saved` is the run that waits, or null. `away` is the Legacy that the lands paid while the page was closed. */
+export function showTitle(meta: Meta, { saved, away }: { saved: { land: number; raid: number } | null; away: number }, go: TitleActions): void {
   const el = show(`
     <div class="title">
       <h1>Incremental Ages</h1>
       <p>${t('Levanta un pueblo. Defiéndelo hasta que caiga. Vuelve más fuerte y vence al Kan.', 'Build a village. Defend it until it falls. Come back stronger and defeat the Khan.')}</p>
-      ${furyHtml(meta)}
+      ${away ? `<p>+${away}</p>` : ''}
       <div class="buttons">
-        ${saved === null ? '' : `<button class="btn big primary" data-go="resume" data-first>${t(`Continuar en el asalto ${saved}`, `Continue at raid ${saved}`)}</button>`}
+        ${saved === null ? '' : `<button class="btn big primary" data-go="resume" data-first>${t(`Continuar en el asalto ${saved.raid}`, `Continue at raid ${saved.raid}`)}</button>`}
         <button class="btn big ${saved === null ? 'primary' : ''}" data-go="play" ${saved === null ? 'data-first' : ''}>${saved !== null ? t('Partida nueva', 'New run') : meta.runs ? t('Jugar otra vez', 'Play again') : t('Empezar', 'Start')}</button>
         ${meta.runs ? `<button class="btn big" data-go="tree">${t('Árbol de Legado', 'Legacy Tree')}<span class="cost">${icon('legacy', 2)}${meta.legacy}</span></button>` : ''}
         <button class="btn big" data-go="feats">${t('Hazañas', 'Feats')} ${meta.feats.length}/${FEATS.length}</button>
@@ -83,8 +68,8 @@ export function showTitle(meta: Meta, saved: number | null, go: TitleActions): v
         <button class="btn big" data-go="language" lang="${LANGUAGE === 'es' ? 'en' : 'es'}">${LANGUAGE === 'es' ? 'English' : 'Español'}</button></div>
       ${HELP}
       ${meta.runs ? `<p class="record">${t(
-        `Tu récord es el asalto ${meta.bestWave} de ${WAVES.last}, en ${meta.runs} ${meta.runs === 1 ? 'partida' : 'partidas'}.`,
-        `Best raid: ${meta.bestWave} of ${WAVES.last} in ${meta.runs} ${meta.runs === 1 ? 'run' : 'runs'}.`,
+        `Tu récord es el asalto ${meta.best[meta.land]}, en ${meta.runs} ${meta.runs === 1 ? 'partida' : 'partidas'}.`,
+        `Best raid: ${meta.best[meta.land]} in ${meta.runs} ${meta.runs === 1 ? 'run' : 'runs'}.`,
       )}</p>` : ''}
       ${keeps() ? '' : `<p class="record">${t('Este navegador no deja guardar. Si cierras la página, pierdes el progreso.', 'This browser blocks saves. If you close the page, you lose your progress.')}</p>`}
     </div>`, 'front');
@@ -94,7 +79,6 @@ export function showTitle(meta: Meta, saved: number | null, go: TitleActions): v
   on(el, 'feats', go.feats);
   on(el, 'language', switchLanguage);
   on(el, 'help', () => { const h = $('.help', el); h.hidden = !h.hidden; h.scrollIntoView({ block: 'nearest' }); });
-  furyPicker(el, meta, go.changed);
 }
 
 /** The landmarks and the decrees of the run. */
@@ -196,9 +180,9 @@ function nearMiss(meta: Meta): string {
 }
 
 /** What the run left behind. `feats` are the ones that it completed, and `fury` is true when it opened a new level of fury. */
-export interface Outcome { previousBest: number; elapsed: number; feats: Feat[]; fury: boolean }
+export interface Outcome { previousBest: number; elapsed: number; feats: Feat[]; conquered: boolean; bonus: number }
 
-export function showResults(g: Game, meta: Meta, { previousBest, elapsed, feats, fury }: Outcome, go: { play: () => void; tree: () => void; feats: () => void; changed: () => void }): void {
+export function showResults(g: Game, meta: Meta, { previousBest, elapsed, feats }: Outcome, go: { play: () => void; tree: () => void; campaign: () => void; era: () => void; feats: () => void }): void {
   const canSpend = TREE.some((n) => canBuy(meta, n)), won = g.over === 'victory';
   const record = g.cleared > previousBest, gap = previousBest - g.cleared + 1;
   const verdict = won ? t('El Kan ha caído. La frontera es tuya.', 'The Khan has fallen. The frontier is yours.')
@@ -207,11 +191,10 @@ export function showResults(g: Game, meta: Meta, { previousBest, elapsed, feats,
   const time = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`;
   const el = show(`
     <div class="sheet result${won ? ' won' : ''}"><h2>${won ? t('Victoria', 'Victory') : t('El pueblo ha caído', 'The village fell')}</h2><p>${verdict}</p>
-      <div class="road">${Array.from({ length: WAVES.last }, (_, i) => `<i class="${i < g.cleared ? 'past' : ''}${i === previousBest - 1 ? ' best' : ''}" style="--i:${i}">${i === WAVES.last - 1 ? icon('skull', 2) : i + 1}</i>`).join('')}</div>
+      <div class="road">${Array.from({ length: Math.max(10, g.cleared, previousBest) }, (_, i) => `<i class="${i < g.cleared ? 'past' : ''}${i === previousBest - 1 ? ' best' : ''}" style="--i:${i}">${i + 1}</i>`).join('')}</div>
       <div class="gain">${icon('legacy', 5)}<b>+0</b><span>${t('de Legado', 'Legacy')}</span></div>
       <dl><div><dt>${t('Asaltos superados', 'Raids cleared')}</dt><dd>${g.cleared}</dd></div><div><dt>${t('Enemigos vencidos', 'Enemies defeated')}</dt><dd>${g.kills}</dd></div><div><dt>${t('Duración', 'Time')}</dt><dd>${time}</dd></div></dl>
-      ${fury || feats.length ? `<div class="news">${fury ? `<p>${icon('skull', 3)}${t(`La horda vuelve con furia ${meta.maxFury}. Más difícil y con más Legado.`, `The horde returns at fury ${meta.maxFury}. Harder, with more Legacy.`)}</p>` : ''}${feats.map((f) => `<p>${picture(f.icon, 2)}${f.name}<span class="cost">${icon('legacy', 2)}+${f.reward}</span></p>`).join('')}</div>` : ''}
-      ${furyHtml(meta)}
+      ${feats.length ? `<div class="news">${feats.map((f) => `<p>${picture(f.icon, 2)}${f.name}<span class="cost">${icon('legacy', 2)}+${f.reward}</span></p>`).join('')}</div>` : ''}
       ${canSpend ? '' : `<p>${nearMiss(meta)}</p>`}
       <div class="buttons"><button class="btn big ${canSpend ? 'primary' : ''}" data-go="tree" ${canSpend ? 'data-first' : ''}>${t('Gastar Legado', 'Spend Legacy')}<span class="cost">${icon('legacy', 2)}${meta.legacy}</span></button>
       <button class="btn big ${canSpend ? '' : 'primary'}" data-go="play" ${canSpend ? '' : 'data-first'}>${t('Otra vez', 'Play again')}</button>
@@ -225,7 +208,6 @@ export function showResults(g: Game, meta: Meta, { previousBest, elapsed, feats,
     if (k < 1) requestAnimationFrame(count);
   };
   requestAnimationFrame(count);
-  furyPicker(el, meta, go.changed);
   on(el, 'feats', go.feats);
   on(el, 'tree', go.tree);
   on(el, 'play', go.play);
@@ -255,15 +237,16 @@ const BRANCH: Record<string, string> = {
   fist: 'king', speech: 'king', luck: 'king', chronicle: 'lore', watch: 'lore', phoenix: 'lore', council: 'lore', dynasty: 'lore',
 };
 
-export function showTree(meta: Meta, go: { play: () => void; bought: (node: TreeNode) => void; changed: () => void; /** An open run waits in the title. */ back: boolean }, selected = 'hearth'): void {
-  const at = new Map(TREE.map((n) => [n.id, n]));
-  const lines = TREE.filter((n) => n.requires).map((n) => {
+export function showTree(meta: Meta, go: { play: () => void; bought: (node: TreeNode) => void; /** Opens the other tree. */ turn: () => void; /** An open run waits in the title. */ back: boolean }, purse: Purse = 'legacy', selected = purse === 'legacy' ? 'hearth' : 'glory'): void {
+  const NODES = purse === 'legacy' ? TREE : CROWNS;
+  const at = new Map(NODES.map((n) => [n.id, n]));
+  const lines = NODES.filter((n) => n.requires).map((n) => {
     const from = at.get(n.requires!)!;
-    return `<line x1="${from.x}" y1="${from.y}" x2="${n.x}" y2="${n.y}" class="${BRANCH[n.id]}${levelOf(meta, n.id) ? ' owned' : isUnlocked(meta, n) ? ' open' : ''}" />`;
+    return `<line x1="${from.x}" y1="${from.y}" x2="${n.x}" y2="${n.y}" class="${BRANCH[n.id]}${levelOf(meta, n.id, purse) ? ' owned' : isUnlocked(meta, n, purse) ? ' open' : ''}" />`;
   }).join('');
-  const nodes = TREE.map((n) => {
-    const level = levelOf(meta, n.id), cost = nextCost(meta, n), open = isUnlocked(meta, n);
-    const state = !open ? 'locked' : cost === null ? 'max' : canBuy(meta, n) ? 'can' : 'poor';
+  const nodes = NODES.map((n) => {
+    const level = levelOf(meta, n.id, purse), cost = nextCost(meta, n, purse), open = isUnlocked(meta, n, purse);
+    const state = !open ? 'locked' : cost === null ? 'max' : canBuy(meta, n, purse) ? 'can' : 'poor';
     return `<button class="node ${state} ${BRANCH[n.id]}${level ? ' owned' : ''}" data-id="${n.id}" style="left:${n.x}%;top:${n.y}%" aria-label="${open ? `${n.name}. ${n.desc}` : t('Mejora oculta', 'Hidden upgrade')}">
       <span class="face">${open ? picture(n.icon) : icon('lock', 3)}</span>
       <span class="pips">${n.costs.length > 6 ? (level || '') : n.costs.map((_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</span>
@@ -271,23 +254,23 @@ export function showTree(meta: Meta, go: { play: () => void; bought: (node: Tree
   }).join('');
   const el = show(`
     <div class="tree">
-      <header><h2>${t('Árbol de Legado', 'Legacy Tree')}</h2><div class="purse">${icon('legacy', 3)}<b>${meta.legacy}</b></div>${furyHtml(meta)}<button class="btn big primary" data-go="play">${go.back ? t('Volver', 'Back') : t('Otra vez', 'Play again')}<kbd>${t('Intro', 'Enter')}</kbd></button></header>
+      <header><h2>${t('Árbol de Legado', 'Legacy Tree')}</h2><div class="purse">${icon('legacy', 3)}<b>${meta[purse]}</b></div><button class="btn big primary" data-go="play">${go.back ? t('Volver', 'Back') : t('Otra vez', 'Play again')}<kbd>${t('Intro', 'Enter')}</kbd></button></header>
       <div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${nodes}</div>
       <aside class="detail"></aside>
     </div>`, 'full');
   const purchase = (n: TreeNode) => {
-    if (!buy(meta, n)) return;
+    if (!buy(meta, n, purse)) return;
     go.bought(n);
-    showTree(meta, go, n.id);
+    showTree(meta, go, purse, n.id);
     $(`[data-id=${n.id}]`, el).classList.add('bought');
   };
   const describe = (id: string) => {
-    const n = at.get(id)!, cost = nextCost(meta, n), level = levelOf(meta, id);
+    const n = at.get(id)!, cost = nextCost(meta, n, purse), level = levelOf(meta, id, purse);
     const price = cost === null ? t('Ya está completa.', 'Fully upgraded.')
-      : !canBuy(meta, n) ? t(`Cuesta ${cost}. Te ${cost - meta.legacy === 1 ? 'falta' : 'faltan'} ${cost - meta.legacy}.`, `Costs ${cost}. You need ${cost - meta.legacy} more.`)
+      : !canBuy(meta, n, purse) ? t(`Cuesta ${cost}. Te ${cost - meta[purse] === 1 ? 'falta' : 'faltan'} ${cost - meta[purse]}.`, `Costs ${cost}. You need ${cost - meta[purse]} more.`)
       : touch ? `<button class="btn primary" data-go="buy">${t('Comprar', 'Buy')} ${icon('legacy', 2)}${cost}</button>`
       : t(`Pulsa la mejora para comprarla por ${cost}.`, `Click this upgrade to buy it for ${cost}.`);
-    $('.detail', el).innerHTML = isUnlocked(meta, n)
+    $('.detail', el).innerHTML = isUnlocked(meta, n, purse)
       ? `<h3>${n.name}</h3><p>${n.desc}</p><dl>${effect(n, level)}</dl><p class="price">${price}</p>`
       : `<h3>${t('Mejora oculta', 'Hidden upgrade')}</h3><p>${t(`Compra antes «${at.get(n.requires!)!.name}» para descubrirla.`, `Buy “${at.get(n.requires!)!.name}” first to reveal this upgrade.`)}</p>`;
     on(el, 'buy', () => purchase(n));
@@ -303,6 +286,16 @@ export function showTree(meta: Meta, go: { play: () => void; bought: (node: Tree
     }
   });
   on(el, 'play', go.play);
-  furyPicker(el, meta, go.changed);
   describe(selected);
+}
+
+export function showCampaign(meta: Meta, army: { land: number; troops: number; decrees: number } | null, go: { play: () => void; tree: () => void; crowns: () => void; era: () => void; back: () => void; changed: () => void }): void {
+  const el = show(`<div class="sheet"><h2>${army ? army.troops : ''}</h2><div class="buttons">${LANDS.map((l, i) => `<button class="btn" data-land="${i}" ${isOpen(meta, i) ? '' : 'disabled'}>${l.name}</button>`).join('')}<button class="btn" data-go="tree">Tree</button><button class="btn" data-go="era">Era</button><button class="btn" data-go="back">Back</button></div></div>`, 'over');
+  el.querySelectorAll<HTMLElement>('[data-land]').forEach((b) => b.addEventListener('click', () => { meta.land = Number(b.dataset.land); go.changed(); go.play(); }));
+  on(el, 'tree', go.tree); on(el, 'era', go.era); on(el, 'back', go.back);
+}
+
+export function showEra(meta: Meta, go: { start: () => void; back: () => void }): void {
+  const el = show(`<div class="sheet"><h2>${meta.era + 1}</h2><div class="buttons"><button class="btn" data-go="start">OK</button><button class="btn" data-go="back">Back</button></div></div>`, 'over');
+  on(el, 'start', go.start); on(el, 'back', go.back);
 }

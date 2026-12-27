@@ -373,6 +373,12 @@ for (let i = 0; i < 4; i++) {
   painters.set(`rock-${i}`, () => rock(i));
   painters.set(`house-${i}`, () => house(i));
 }
+// TEMPORARY aliases, until each one has its own art.
+for (const [name, like] of [['bowrider', 'outrider'], ['berserker', 'raider'], ['elephant', 'ram'], ['khatun', 'khan'], ['jarl', 'warlord'], ['sultan', 'khan'], ['greatkhan', 'khan'], ['king', 'warlord']]) {
+  painters.set(name, painters.get(like)!);
+  for (let i = 0; i < 4; i++) painters.set(`${name}-${i}`, painters.get(`${like}-${i}`)!);
+}
+for (const [name, like] of [['ballista', 'tower'], ['wonder', 'town'], ['cart', 'chest']]) painters.set(name, painters.get(like)!);
 for (let i = 0; i < 6; i++) painters.set(`monument-${i}`, () => monument(i));
 
 /** A name from the text icons or the painters, such as `coin`, `soldier-3-0` (age 3, frame 0) or `monument-0`. */

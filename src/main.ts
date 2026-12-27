@@ -4,35 +4,38 @@ import '@fontsource/jersey-20';
 import 'pixi.js/unsafe-eval';
 import { Application } from 'pixi.js';
 import './ui/style.css';
-import { playBuy, playClick, playEvent, playFeat, playVictory, setMusic, setMuted, unlockAudio } from './audio.ts';
+import { playBuy, playClick, playEra, playEvent, playFeat, playVictory, setMood, setMusic, setMuted, unlockAudio } from './audio.ts';
 import { LANGUAGE, t } from './language.ts';
 import { PACE } from './clock.ts';
 import { read, remove, write } from './store.ts';
 import { portrait } from './render/view.ts';
 import { FONT, Scene } from './render/scene.ts';
 import { cursor } from './render/sprites.ts';
-import { AGES, SITES } from './sim/data.ts';
+import { AGES, BOSS_NAME, DECREES, STAGES, TROOP_KINDS } from './sim/data.ts';
 import type { Feat } from './sim/feats.ts';
-import { Game, STEP, type GameEvent, type Point } from './sim/game.ts';
-import { bank, claimFeats, levelOf, modsFor, newMeta, parseMeta, type Meta } from './sim/meta.ts';
+import { Game, STEP, type GameEvent, type March, type Point } from './sim/game.ts';
+import { bank, claimFeats, collectAway, firstConquest, isOpen, levelOf, modsFor, newMeta, parseMeta, startEra, type Meta, type Purse } from './sim/meta.ts';
 import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
 import { fillScreen, isFull, toggleFull } from './ui/fullscreen.ts';
 import { ACTIONS, Hud } from './ui/hud.ts';
 import { createHints, type Progress } from './ui/hints.ts';
 import { buzz, keepAwake, keepOffline } from './ui/phone.ts';
-import { hideScreen, offerReady, showDecrees, showElsewhere, showFeats, showLandmarks, showPause, showResults, showTitle, showTree, toast, type Outcome } from './ui/screens.ts';
+import { hideScreen, offerReady, showCampaign, showDecrees, showElsewhere, showEra, showFeats, showLandmarks, showPause, showResults, showTitle, showTree, toast, type Outcome } from './ui/screens.ts';
 
 document.documentElement.lang = LANGUAGE;
 
-const SAVE = 'incremental-ages.save';
+const SAVE = 'incremental-ages.save.2';
+/** Older versions keep their own copy, so a page that still runs one of them cannot break this one. */
+const OLD_SAVES = ['incremental-ages.save', 'frontera.save'];
 const MUTE = 'incremental-ages.muted';
 const MUSIC = 'incremental-ages.music';
 const SPEED = 'incremental-ages.speed';
 const RUN = 'incremental-ages.run';
+const MARCH = 'incremental-ages.march';
 
 function load(): Meta {
-  const text = read(SAVE) ?? read('frontera.save'); // The first name of the game.
+  const text = [SAVE, ...OLD_SAVES].map(read).find((it) => it !== null) ?? null;
   if (text === null) return newMeta();
   const meta = parseMeta(text);
   if (meta) return meta;
@@ -62,6 +65,27 @@ function loadRun(): Open | null {
 }
 let waiting = loadRun();
 
+/** The army that waits at the border of the next land after a victory. */
+interface Campaign { land: number; march: March }
+function loadMarch(): Campaign | null {
+  try {
+    const { land, march } = JSON.parse(read(MARCH) ?? 'null') as Campaign;
+    const known = Object.entries(march.decrees).every(([id, n]) => DECREES.some((d) => d.id === id && n > 0 && n <= d.max));
+    return isOpen(meta, land) && known && march.troops.length <= 60 && march.troops.every((k) => TROOP_KINDS.includes(k)) ? { land, march } : null;
+  } catch {
+    return null;
+  }
+}
+let marching = loadMarch();
+function keepMarch(next: Campaign | null): void {
+  marching = next;
+  if (stale) return;
+  if (next) write(MARCH, JSON.stringify(next));
+  else remove(MARCH);
+}
+/** What the conquered lands paid while the page was closed. The title tells it once. */
+let away = collectAway(meta, Date.now());
+
 type Mode = 'title' | 'run' | 'paused' | 'ending' | 'menu';
 let mode: Mode = 'title';
 /** The tactical pause stops the clock and still accepts orders. */
@@ -74,8 +98,8 @@ let progress: Progress = { rallied: false, moved: false };
 let endIn = 0;
 let debt = 0;
 let elapsed = 0;
-/** The fastest speed is a reward for the first victory. */
-const speeds = () => (meta.wins > 0 ? [1, 1.5, 2] : [1, 1.5]);
+/** The fast speeds are a reward: one for the first victory, and one for the first New Era. */
+const speeds = () => [1, 1.5, ...(meta.wins > 0 ? [2] : []), ...(meta.era > 0 ? [3] : [])];
 let speed = Number(read(SPEED));
 if (!speeds().includes(speed)) speed = 1;
 let feats: Feat[] = [];
@@ -160,7 +184,7 @@ function armRally(): void {
   if (mode !== 'run' || game.rally.cooldown > 0) return;
   placing = -1;
   armed = !armed;
-  if (touch) rallyTarget = SITES.find((s) => game.aim(s)?.kind === 'rally') ?? game.troops[0] ?? null;
+  if (touch) rallyTarget = game.map.find((s) => game.aim(s)?.kind === 'rally') ?? game.troops[0] ?? null;
   playClick(true);
 }
 
@@ -185,15 +209,20 @@ function toggleMusic(): void {
   hud.setMusic(music);
 }
 
-function newGame(): Game {
+function newGame(land: number, march?: March): Game {
   const seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 2 ** 31);
-  return new Game(modsFor(meta), meta, seed, meta.fury);
+  return new Game(modsFor(meta, land), { bestWave: meta.best[land], bestAge: meta.bestAge }, seed, land, march);
 }
 
+/** Starts a run in the land that the player chose. The army that waits for that land joins. */
 function start(): void {
   // A new run closes the old one, and its Legacy is not lost.
   if (waiting) settle(waiting);
-  play({ id: `${Date.now()}-${Math.random()}`, game: newGame(), elapsed: 0 });
+  if (!isOpen(meta, meta.land)) meta.land = 0;
+  const { land } = meta, army = marching?.land === land ? marching.march : undefined;
+  if (army) keepMarch(null);
+  save();
+  play({ id: `${Date.now()}-${Math.random()}`, game: newGame(land, army), elapsed: 0 });
 }
 
 function play(run: Open): void {
@@ -204,6 +233,8 @@ function play(run: Open): void {
   hud.selectSite(-1);
   waiting = null;
   ({ id: runId, game } = run);
+  hud.setLand(game);
+  setMood(game.place.id);
   hint = createHints();
   progress = { rallied: false, moved: false };
   frozen = false;
@@ -218,6 +249,7 @@ function play(run: Open): void {
   mode = 'run';
   document.body.classList.add('playing');
   saveRun();
+  announce(game.place.name, 'good');
 }
 
 /** A phone can close a hidden page without a warning, so the run is always on the disk. */
@@ -264,15 +296,18 @@ function checkFeats(): Feat[] {
 
 /** Pays a run that ends. It happens at once, because a phone can close the page during the last animation. */
 function settle(run: Open): Outcome {
-  const done = claimFeats(meta, run.game), previousBest = meta.bestWave, { maxFury } = meta;
-  bank(meta, run.game);
+  const { land } = run.game, previousBest = meta.best[land];
+  const conquered = bank(meta, run.game), done = claimFeats(meta, run.game);
   meta.lastRun = run.id;
-  // The next goal is the new level of fury, so it is ready to play.
-  const fury = meta.maxFury > maxFury;
-  if (fury) meta.fury = meta.maxFury;
+  if (conquered) meta.seen ||= Date.now();
+  // The army goes on to the next land, and the player can spend the Legacy first.
+  if (run.game.over === 'victory' && isOpen(meta, land + 1)) {
+    meta.land = land + 1;
+    keepMarch({ land: land + 1, march: run.game.marchAway() });
+  }
   save();
   if (!stale) remove(RUN);
-  return { previousBest, elapsed: run.elapsed, feats: done, fury };
+  return { previousBest, elapsed: run.elapsed, feats: done, conquered, bonus: conquered ? firstConquest(run.game) : 0 };
 }
 
 function end(): void {
@@ -286,19 +321,54 @@ function finish(): void {
   mode = 'menu';
   document.body.classList.remove('playing');
   void keepAwake(false);
-  const results = () => showResults(game, meta, outcome!, { play: start, tree: openTree, feats: () => showFeats(meta, results), changed: save });
+  setMood('menu');
+  const results = () => showResults(game, meta, outcome!, { play: start, tree: () => openTree(), campaign: openCampaign, era: openEra, feats: () => showFeats(meta, results) });
   results();
 }
+
+/** The first land needs no map. After its conquest the player chooses where to go. */
+const travels = () => meta.conquered > 0 || meta.era > 0;
 
 function openTitle(): void {
   mode = 'title';
   const run = waiting;
-  showTitle(meta, run && run.game.raid, { play: start, tree: openTree, feats: () => showFeats(meta, openTitle), changed: save, resume: run && (() => play(run)) });
+  showTitle(meta, { saved: run && { land: run.game.land, raid: run.game.raid }, away }, {
+    play: travels() ? openCampaign : start, tree: () => openTree(), feats: () => showFeats(meta, openTitle), resume: run && (() => play(run)),
+  });
+  away = 0;
 }
 
-function openTree(): void {
+/** The map of the lands. `marching` is the land where an army waits, or null. */
+function openCampaign(): void {
   mode = 'menu';
-  showTree(meta, { play: waiting ? openTitle : start, back: waiting !== null, changed: save, bought: (node) => { save(); playBuy(levelOf(meta, node.id)); buzz(12); } });
+  showCampaign(meta, marching && { land: marching.land, troops: marching.march.troops.length, decrees: Object.values(marching.march.decrees).reduce((a, b) => a + b, 0) }, {
+    play: start, tree: () => openTree(), crowns: () => openTree('crowns'), era: openEra, back: openTitle, changed: save,
+  });
+}
+
+function openTree(purse: Purse = 'legacy'): void {
+  mode = 'menu';
+  const back = waiting !== null;
+  showTree(meta, {
+    play: back ? openTitle : travels() ? openCampaign : start, back, turn: () => openTree(purse === 'legacy' ? 'crowns' : 'legacy'),
+    bought: (node) => { save(); playBuy(levelOf(meta, node.id, purse)); buzz(12); },
+  }, purse);
+}
+
+/** The New Era costs all the lands and the Legacy, so the screen asks first. */
+function openEra(): void {
+  mode = 'menu';
+  showEra(meta, {
+    back: openCampaign,
+    start: () => {
+      if (!startEra(meta)) return;
+      keepMarch(null);
+      save();
+      playEra();
+      buzz([60, 60, 200]);
+      openTree('crowns');
+    },
+  });
 }
 
 function react(e: GameEvent): void {
@@ -306,12 +376,19 @@ function react(e: GameEvent): void {
   playEvent(e);
   if (e.type === 'wave') buzz([40, 60, 40]);
   else if (e.type === 'tcHit' || e.type === 'destroyed') buzz(35);
-  else if (e.type === 'over') buzz([80, 60, 160]);
+  else if (e.type === 'over' || e.type === 'boss') buzz([80, 60, 160]);
+  else if (e.type === 'wonder' || e.type === 'answer' || e.type === 'bossRises') buzz(70);
   if (e.type === 'wave') announce(t(`Asalto ${e.n}`, `Raid ${e.n}`), 'danger');
   else if (e.type === 'cleared') announce(t(`Asalto ${e.n} superado`, `Raid ${e.n} cleared`), 'good');
   else if (e.type === 'frenzy') announce(t('¡Frenesí!', 'Frenzy!'), 'frenzy');
   else if (e.type === 'phoenix') announce(t('El fénix renace', 'The phoenix rises'), 'frenzy');
   else if (e.type === 'age') announce(AGES[game.age - 1].landmarks[game.landmarks.at(-1)!].name, 'good');
+  else if (e.type === 'answer') announce(t('¡La horda ha visto las obras!', 'The horde has seen the works!'), 'danger');
+  else if (e.type === 'wonder' && e.what === 'done') announce(t(`${STAGES[e.stage - 1].name}, en pie`, `${STAGES[e.stage - 1].name} complete`), 'good');
+  else if (e.type === 'boss') { announce(t(`¡Llega ${BOSS_NAME[e.who]}!`, `${BOSS_NAME[e.who]} is here!`), 'danger'); setMood('boss'); }
+  else if (e.type === 'bossCalls') announce(t(`${BOSS_NAME[e.who]} pide refuerzos`, `${BOSS_NAME[e.who]} calls for help`), 'danger');
+  else if (e.type === 'bossRises') announce(t(`${BOSS_NAME[e.who]} se levanta`, `${BOSS_NAME[e.who]} rises again`), 'danger');
+  else if (e.type === 'storm' && e.on) announce(t('Ventisca', 'Blizzard'), 'frenzy');
   else if (e.type === 'over') {
     end();
     if (game.over === 'victory') playVictory();
@@ -339,7 +416,7 @@ function installTouch(): void {
     const marker = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.marker');
     const p = scene.toMap(e.clientX, e.clientY);
     if (!marker) return p;
-    const site = SITES[Number(marker.dataset.marker)];
+    const site = game.map[Number(marker.dataset.marker)];
     // A banner at the centre of a site can block the Arenga.
     return armed && game.aim(site)?.kind !== 'rally' ? p : site;
   };
@@ -391,7 +468,7 @@ function installTouch(): void {
       if (game.click(p) === 'rally') { progress.rallied = true; armed = false; }
       return;
     }
-    const site = SITES.findIndex((s) => s === p);
+    const site = game.map.findIndex((s) => s === p);
     if (site >= 0) { hud.selectSite(site); return; }
     if (game.chest) {
       const chest = scene.view.chest(game.chest), at = scene.view.map.project(p);
@@ -401,7 +478,7 @@ function installTouch(): void {
       }
     }
     // A tap on the resource itself also opens its marker.
-    hud.selectSite(SITES.findIndex((s) => Math.hypot(p.x - s.x, p.y - s.y) * scene.view.k < 24));
+    hud.selectSite(game.map.findIndex((s) => Math.hypot(p.x - s.x, p.y - s.y) * scene.view.k < 24));
   });
 }
 
@@ -464,7 +541,7 @@ window.addEventListener('keydown', (e) => {
   const action = ACTIONS.find((a) => a.code === e.code);
   const site = /^Digit[1-6]$/.test(e.code) ? Number(e.code.at(-1)) - 1 : -1;
   if (action) act(action.run);
-  else if (site >= 0 && site < SITES.length) act((g) => (e.shiftKey ? g.recall(site) : g.send(site)));
+  else if (site >= 0 && site < game.map.length) act((g) => (e.shiftKey ? g.recall(site) : g.send(site)));
   else if (e.code === 'KeyV') act((g) => g.callWave());
   else if (e.code === 'KeyC') act((g) => { g.toggleBell(); return true; });
   else if (e.code === 'KeyX') armRally();
@@ -560,9 +637,11 @@ setMusic(music);
 hud.setMusic(music);
 document.addEventListener('fullscreenchange', () => hud.setFull(isFull()));
 // The town of the open run is the backdrop of the title.
-game = waiting?.game ?? newGame();
+game = waiting?.game ?? newGame(isOpen(meta, meta.land) ? meta.land : 0);
+hud.setLand(game);
+if (meta.seen > 0) save();
 openTitle();
 if (import.meta.env.PROD) void keepOffline();
 
 // For automatic checks in development. The build removes it.
-if (import.meta.env.DEV) Object.assign(window, { ages: { get game() { return game; }, meta, start, openTree, finish, openTitle } });
+if (import.meta.env.DEV) Object.assign(window, { ages: { get game() { return game; }, meta, start, openTree, openCampaign, openEra, finish, openTitle, save } });

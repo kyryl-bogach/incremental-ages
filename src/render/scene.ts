@@ -16,6 +16,13 @@ const FOES: Record<EnemyKind, { shadow: number; top: number; width: number; burs
   ram: { shadow: 32, top: 62, width: 54, burst: 28, shake: 7 },
   warlord: { shadow: 21, top: 82, width: 58, burst: 42, shake: 9 },
   khan: { shadow: 36, top: 116, width: 110, burst: 90, shake: 18 },
+  bowrider: { shadow: 25, top: 68, width: 36, burst: 20, shake: 0 },
+  berserker: { shadow: 14, top: 48, width: 28, burst: 16, shake: 0 },
+  elephant: { shadow: 38, top: 86, width: 70, burst: 40, shake: 9 },
+  khatun: { shadow: 36, top: 116, width: 110, burst: 90, shake: 18 },
+  jarl: { shadow: 28, top: 96, width: 110, burst: 90, shake: 18 },
+  sultan: { shadow: 40, top: 130, width: 110, burst: 90, shake: 18 },
+  greatkhan: { shadow: 40, top: 130, width: 110, burst: 90, shake: 18 },
 };
 
 /** The day passes with the waves, and the Khan comes at night. */
@@ -398,7 +405,7 @@ export class Scene {
     }
 
     // The route of the next raid, as arrowheads that march to the target.
-    if (g.next.n > WAVES.last || g.over) return;
+    if (g.final || g.over) return;
     const near = Math.max(0, 1 - g.next.eta / WAVES.interval);
     for (const group of g.next.groups) {
       const from = project(group), to = group.target >= 0 ? sites[group.target] : town;
@@ -438,8 +445,8 @@ export class Scene {
   }
 
   private drawLight(g: Game, dt: number): void {
-    const left = g.next.n > WAVES.last ? 0 : Math.max(0, g.next.eta / WAVES.interval);
-    const target = this.close ? 0.64 : Math.min(1, Math.max(0, (g.next.n - Math.min(1, left)) / WAVES.last));
+    const left = g.final ? 0 : Math.max(0, g.next.eta / WAVES.interval);
+    const target = this.close ? 0.64 : Math.min(1, Math.max(0, (g.next.n - Math.min(1, left)) / 15));
     this.day = ease(this.day, target, 1.2, dt);
     let color = DAY[0][1];
     for (let i = 1; i < DAY.length; i++) {
