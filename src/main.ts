@@ -14,6 +14,7 @@ import { Game, STEP, type GameEvent, type Point } from './sim/game.ts';
 import { levelOf, modsFor, newMeta, parseMeta, type Meta } from './sim/meta.ts';
 import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
+import { fillScreen, isFull, toggleFull } from './ui/fullscreen.ts';
 import { ACTIONS, Hud } from './ui/hud.ts';
 import { createHints, type Progress } from './ui/hints.ts';
 import { hideScreen, showLandmarks, showPause, showResults, showTitle, showTree } from './ui/screens.ts';
@@ -101,6 +102,7 @@ const hud = new Hud({
   pause: () => pause(),
   mute: () => toggleMute(),
   music: () => toggleMusic(),
+  full: toggleFull,
   freeze: () => { if (mode === 'run') { frozen = !frozen; playClick(true); } },
   rally: armRally,
   banner: (i) => {
@@ -154,6 +156,7 @@ function newGame(): Game {
 }
 
 function start(): void {
+  void fillScreen();
   hideScreen();
   scene.reset();
   hud.selectSite(-1);
@@ -175,7 +178,7 @@ function pause(): void {
   if (mode !== 'run' || game.choosing) return;
   drag = null;
   mode = 'paused';
-  showPause({ resume: () => { hideScreen(); mode = 'run'; }, surrender: () => { hideScreen(); game.over = 'defeat'; finish(); } });
+  showPause({ resume: () => { void fillScreen(); hideScreen(); mode = 'run'; }, surrender: () => { hideScreen(); game.over = 'defeat'; finish(); } });
 }
 
 function openLandmarks(): void {
@@ -432,6 +435,7 @@ setMuted(muted);
 hud.setMuted(muted);
 setMusic(music);
 hud.setMusic(music);
+document.addEventListener('fullscreenchange', () => hud.setFull(isFull()));
 game = newGame();
 showTitle(meta, { play: start, tree: openTree });
 

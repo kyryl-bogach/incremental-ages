@@ -296,6 +296,7 @@ const ICONS = {
   sound: ['....kk.....', '...kEk..k..', '.kkEEk.k.k.', 'kEEEEk..k.k', 'kEEEEkk.k.k', 'kEEEEk..k.k', '.kkEEk.k.k.', '...kEk..k..', '....kk.....'],
   mute: ['....kk.....', '...kEk.....', '.kkEEkR...R', 'kEEEEk.R.R.', 'kEEEEk..R..', 'kEEEEk.R.R.', '.kkEEkR...R', '...kEk.....', '....kk.....'],
   music: ['..kkkkkkkk', '..kEEEEEEk', '..kEkkkkEk', '..kEk..kEk', '..kEk..kEk', 'kkkEkkkkEk', 'kEEEkkEEEk', 'kEEEkkEEEk', '.kkk..kkk.'],
+  full: ['kkkkk.kkkkk', 'kEEEk.kEEEk', 'kEkkk.kkkEk', 'kEk.....kEk', 'kkk.....kkk', '...........', 'kkk.....kkk', 'kEk.....kEk', 'kEkkk.kkkEk', 'kEEEk.kEEEk', 'kkkkk.kkkkk'],
   'music-off': ['..kkkkkkkk', '..kEEEEEEk', 'R.kEkkkkRk', '.RkEk..REk', '..REk.RkEk', 'kkkRkRkkEk', 'kEEEREEEEk', 'kEEREREEEk', '.kRk.RRkk.'],
   pause: ['kkkk.kkkk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'knNk.knNk', 'kkkk.kkkk'],
   hourglass: ['kkkkkkkkk', 'kYYYYYYYk', '.knLLLnk.', '..knLnk..', '...kLk...', '..knLnk..', '.knLLLnk.', 'kYYYYYYYk', 'kkkkkkkkk'],

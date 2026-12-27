@@ -15,6 +15,8 @@ When the town falls, spend the Legacy that you earned in a permanent tree, and g
 
 ## Touch controls
 
+On Android, Start fills the screen and turns it sideways. The pause menu can turn this off.
+On an iPhone, use Share and then Add to Home Screen to hide the browser bars.
 Turn the phone sideways to play. Turn it upright to pause.
 Tap a site to manage its workers and buildings. Hold a control to read its help.
 Drag a banner or tap its number and then the destination.

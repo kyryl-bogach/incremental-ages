@@ -4,6 +4,7 @@ import { AGES, FORGE, MAP, RALLY, RESOURCES, RESOURCE_NAME, SITES, START_AGE, TC
 import type { Game } from '../sim/game.ts';
 import { icon, type SpriteName } from '../render/sprites.ts';
 import { $, decimal, format, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
+import { canFill } from './fullscreen.ts';
 
 export const RESOURCE_ICON: Record<Resource, SpriteName> = { food: 'food', wood: 'wood', gold: 'coin' };
 
@@ -81,6 +82,7 @@ export interface HudHandlers {
   pause: () => void;
   mute: () => void;
   music: () => void;
+  full: () => void;
   freeze: () => void;
   rally: () => void;
   banner: (i: number) => void;
@@ -217,6 +219,11 @@ export class Hud {
     settings.id = 'settings';
     settings.append($('.legacy'), $('#auto'), $('#speed'), $('#music'), $('#mute'));
     $('#corner').append(settings);
+    if (canFill) {
+      settings.insertAdjacentHTML('beforeend', `<button id="full" class="btn square" aria-label="${t('Pantalla completa', 'Full screen')}">${icon('full', 2)}</button>`);
+      $('#full').addEventListener('click', on.full);
+      setTip($('#full'), () => t('<b>Pantalla completa</b>Oculta las barras del móvil.', '<b>Full screen</b>Hides the bars of the phone.'));
+    }
     $('#stock').insertAdjacentHTML('beforeend', `<div id="health" class="panel">${icon('town-0', 1)}<span></span></div>`);
     const orders = $('.orders');
     const idle = $('.idle');
@@ -265,6 +272,8 @@ export class Hud {
     setVar(el, '--s', String(touch ? 1 / view.k : Math.max(1, 0.98 / view.k)));
     if (el.style.transform !== transform) el.style.transform = transform;
   }
+
+  setFull(on: boolean): void { if (canFill) setClass($('#full'), 'on', on); }
 
   setMusic(on: boolean): void { setHtml($('#music'), icon(on ? 'music' : 'music-off', 2)); }
 
