@@ -5,17 +5,21 @@ import 'pixi.js/unsafe-eval';
 import { Application } from 'pixi.js';
 import './ui/style.css';
 import { playBuy, playClick, playEvent, playVictory, setMusic, setMuted, unlockAudio } from './audio.ts';
+import { LANGUAGE, t } from './language.ts';
 import { PACE } from './clock.ts';
 import { FONT, Scene } from './render/scene.ts';
 import { cursor } from './render/sprites.ts';
 import { SITES } from './sim/data.ts';
-import { Game, STEP, type GameEvent } from './sim/game.ts';
+import { Game, STEP, type GameEvent, type Point } from './sim/game.ts';
 import { levelOf, modsFor, newMeta, parseMeta, type Meta } from './sim/meta.ts';
-import { $, setText, updateTip } from './ui/dom.ts';
+import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
 import { ACTIONS, Hud } from './ui/hud.ts';
 import { createHints, type Progress } from './ui/hints.ts';
 import { hideScreen, showLandmarks, showPause, showResults, showTitle, showTree } from './ui/screens.ts';
+
+document.documentElement.lang = LANGUAGE;
+$('#rotate').innerHTML = `<div class="sheet"><h2>${t('Partida en pausa', 'Game paused')}</h2>${t('Gira el móvil para jugar en horizontal.', 'Turn your phone sideways to play.')}</div>`;
 
 const SAVE = 'incremental-ages.save';
 const MUTE = 'incremental-ages.muted';
@@ -47,7 +51,10 @@ let endIn = 0;
 let debt = 0;
 let elapsed = 0;
 let speed = localStorage.getItem(SPEED) === '1.5' ? 1.5 : 1;
+const portrait = matchMedia('(orientation: portrait)');
+const needsRotation = () => touch && portrait.matches && mode === 'run' && !game.choosing;
 let armed = false;
+let rallyTarget: Point | null = null;
 let muted = localStorage.getItem(MUTE) === '1';
 let music = localStorage.getItem(MUSIC) !== '0';
 let bannerLeft = 0;
@@ -63,11 +70,13 @@ installFrames();
 await Promise.all([document.fonts.load(`24px '${FONT}'`), document.fonts.load("24px 'Jacquard 24'")]);
 
 const app = new Application();
-await app.init({ resizeTo: $('#stage'), background: '#1f4a3a', antialias: false, autoDensity: true, resolution: window.devicePixelRatio });
+await app.init({ resizeTo: $('#stage'), background: '#1f4a3a', antialias: false, autoDensity: true, resolution: touch ? Math.min(1.5, devicePixelRatio) : devicePixelRatio });
 $('#stage').append(app.canvas);
-const scene = new Scene(app);
+if (touch) app.ticker.maxFPS = 30;
+if (document.hidden) app.stop();
+const scene = new Scene(app, touch);
 // Pixi follows only the window, and the bars around the stage also change its size.
-new ResizeObserver(() => app.resize()).observe($('#stage'));
+new ResizeObserver(() => { if (!document.hidden) app.resize(); }).observe($('#stage'));
 
 function announce(text: string, kind = ''): void {
   const el = $('#banner');
@@ -94,6 +103,11 @@ const hud = new Hud({
   music: () => toggleMusic(),
   freeze: () => { if (mode === 'run') { frozen = !frozen; playClick(true); } },
   rally: armRally,
+  banner: (i) => {
+    armed = false;
+    placing = placing === i ? -1 : i;
+    playClick(true);
+  },
   speed: () => {
     speed = speed === 1 ? 1.5 : 1;
     localStorage.setItem(SPEED, String(speed));
@@ -109,6 +123,7 @@ function armRally(): void {
   if (mode !== 'run' || game.rally.cooldown > 0) return;
   placing = -1;
   armed = !armed;
+  if (touch) rallyTarget = SITES.find((s) => game.aim(s)?.kind === 'rally') ?? game.troops[0] ?? null;
   playClick(true);
 }
 
@@ -141,6 +156,7 @@ function newGame(): Game {
 function start(): void {
   hideScreen();
   scene.reset();
+  hud.selectSite(-1);
   game = newGame();
   hint = createHints();
   progress = { rallied: false, moved: false };
@@ -157,6 +173,7 @@ function start(): void {
 
 function pause(): void {
   if (mode !== 'run' || game.choosing) return;
+  drag = null;
   mode = 'paused';
   showPause({ resume: () => { hideScreen(); mode = 'run'; }, surrender: () => { hideScreen(); game.over = 'defeat'; finish(); } });
 }
@@ -192,10 +209,10 @@ function openTree(): void {
 function react(e: GameEvent): void {
   scene.handle(e);
   playEvent(e);
-  if (e.type === 'wave') announce(`Asalto ${e.n}`, 'danger');
-  else if (e.type === 'cleared') announce(`Asalto ${e.n} superado`, 'good');
-  else if (e.type === 'frenzy') announce('¡Frenesí!', 'frenzy');
-  else if (e.type === 'phoenix') announce('El fénix renace', 'frenzy');
+  if (e.type === 'wave') announce(t(`Asalto ${e.n}`, `Raid ${e.n}`), 'danger');
+  else if (e.type === 'cleared') announce(t(`Asalto ${e.n} superado`, `Raid ${e.n} cleared`), 'good');
+  else if (e.type === 'frenzy') announce(t('¡Frenesí!', 'Frenzy!'), 'frenzy');
+  else if (e.type === 'phoenix') announce(t('El fénix renace', 'The phoenix rises'), 'frenzy');
   else if (e.type === 'age') announce(game.landmarks.at(-1)!, 'good');
   else if (e.type === 'over') {
     mode = 'ending';
@@ -206,38 +223,111 @@ function react(e: GameEvent): void {
 
 // ---- Input ----
 
-window.addEventListener('pointerdown', unlockAudio);
-window.addEventListener('keydown', unlockAudio);
+// A mouse unlocks the sound when it goes down. A finger unlocks it only when it goes up.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(type, unlockAudio, true);
 
-app.canvas.addEventListener('pointerdown', (e) => {
-  if (mode !== 'run') return;
-  const p = scene.toMap(e.clientX, e.clientY);
-  if (e.button === 2) { game.order(p); armed = false; placing = -1; progress.moved = true; playClick(true); return; }
-  if (e.button !== 0) return;
-  if (placing >= 0) { game.moveBanner(placing, p); placing = -1; progress.moved = true; playClick(true); return; }
-  const aim = game.aim(p);
-  if (aim?.kind === 'banner') {
-    armed = false;
-    drag = { banner: aim.index, x: e.clientX, y: e.clientY, moved: false };
-    app.canvas.setPointerCapture(e.pointerId);
-  } else if (game.click(p) === 'rally') {
-    progress.rallied = true;
-    armed = false;
-  }
-});
+function putBanner(i: number, p: Point): void {
+  game.moveBanner(i, p);
+  placing = -1;
+  progress.moved = true;
+  playClick(true);
+}
 
-app.canvas.addEventListener('pointermove', (e) => {
-  pointer = { x: e.clientX, y: e.clientY };
-  if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
-});
-app.canvas.addEventListener('pointerup', (e) => {
-  if (!drag || e.button !== 0) return;
-  const p = scene.toMap(e.clientX, e.clientY);
-  if (mode === 'run' && drag.moved) { game.moveBanner(drag.banner, p); progress.moved = true; playClick(true); }
-  drag = null;
-});
-app.canvas.addEventListener('pointercancel', () => { drag = null; });
-app.canvas.addEventListener('pointerleave', () => { pointer = null; });
+function installTouch(): void {
+  const field = $('#field');
+  const lift = 32;
+  const destination = (e: PointerEvent) => {
+    if (drag?.moved) return scene.toMap(e.clientX, e.clientY - lift);
+    const marker = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.marker');
+    const p = scene.toMap(e.clientX, e.clientY);
+    if (!marker) return p;
+    const site = SITES[Number(marker.dataset.marker)];
+    // A banner at the centre of a site can block the Arenga.
+    return armed && game.aim(site)?.kind !== 'rally' ? p : site;
+  };
+
+  field.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || mode !== 'run' || needsRotation() || game.choosing) return;
+    field.setPointerCapture(e.pointerId);
+    const p = scene.toMap(e.clientX, e.clientY);
+    if (armed) { rallyTarget = destination(e); return; }
+    if (placing >= 0) return;
+    // The handle stays at least 48 CSS pixels wide, even on the smallest map.
+    const radius = 24 / scene.view.k;
+    let banner = -1, nearest = Infinity;
+    game.banners.forEach((b, i) => {
+      const dx = Math.abs(p.x - b.x - 18), dy = Math.abs(p.y - b.y + 31);
+      if (dx <= radius && dy <= Math.max(radius, 43) && dx + dy < nearest) {
+        banner = i;
+        nearest = dx + dy;
+      }
+    });
+    if (banner >= 0) drag = { banner, x: e.clientX, y: e.clientY, moved: false };
+  });
+  field.addEventListener('pointermove', (e) => {
+    if (!field.hasPointerCapture(e.pointerId)) return;
+    if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+      drag.moved = true;
+      pointer = { x: e.clientX, y: e.clientY - lift };
+    }
+    if (armed) rallyTarget = destination(e);
+  });
+  const cancel = () => { pointer = null; drag = null; };
+  field.addEventListener('pointercancel', cancel);
+  field.addEventListener('pointerup', (e) => {
+    if (!field.hasPointerCapture(e.pointerId)) return;
+    const p = destination(e), moved = drag?.moved ? drag.banner : placing;
+    cancel();
+    if (mode !== 'run' || needsRotation() || game.choosing) return;
+    if (moved >= 0) { putBanner(moved, p); return; }
+    if (armed) {
+      rallyTarget = p;
+      if (game.click(p) === 'rally') { progress.rallied = true; armed = false; }
+      return;
+    }
+    const at = scene.toMap(e.clientX, e.clientY);
+    if (game.chest && Math.hypot(at.x - game.chest.x, at.y - game.chest.y) * scene.view.k <= 24) {
+      game.click(game.chest);
+      return;
+    }
+    // A tap on the resource itself also opens its marker.
+    hud.selectSite(SITES.findIndex((s) => Math.hypot(p.x - s.x, p.y - s.y) * scene.view.k < 24));
+  });
+}
+
+function installMouse(): void {
+  app.canvas.addEventListener('pointerdown', (e) => {
+    if (mode !== 'run') return;
+    const p = scene.toMap(e.clientX, e.clientY);
+    if (e.button === 2) { game.order(p); armed = false; placing = -1; progress.moved = true; playClick(true); return; }
+    if (e.button !== 0) return;
+    if (placing >= 0) { putBanner(placing, p); return; }
+    const aim = game.aim(p);
+    if (aim?.kind === 'banner') {
+      armed = false;
+      drag = { banner: aim.index, x: e.clientX, y: e.clientY, moved: false };
+      app.canvas.setPointerCapture(e.pointerId);
+    } else if (game.click(p) === 'rally') {
+      progress.rallied = true;
+      armed = false;
+    }
+  });
+
+  app.canvas.addEventListener('pointermove', (e) => {
+    pointer = { x: e.clientX, y: e.clientY };
+    if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
+  });
+  app.canvas.addEventListener('pointerup', (e) => {
+    if (!drag || e.button !== 0) return;
+    const p = scene.toMap(e.clientX, e.clientY);
+    if (mode === 'run' && drag.moved) putBanner(drag.banner, p);
+    drag = null;
+  });
+  app.canvas.addEventListener('pointercancel', () => { drag = null; });
+  app.canvas.addEventListener('pointerleave', () => { pointer = null; });
+}
+if (touch) installTouch();
+else installMouse();
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 // A focused button would take the space bar and Enter during a run.
 document.addEventListener('click', () => { if (mode === 'run') (document.activeElement as HTMLElement | null)?.blur(); });
@@ -252,7 +342,7 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Enter' && document.activeElement === document.body) start();
     return;
   }
-  if (mode !== 'run') return;
+  if (mode !== 'run' || needsRotation()) return;
   if (game.choosing) {
     if (e.code === 'Digit1' || e.code === 'Digit2') { game.chooseLandmark(e.code === 'Digit1' ? 0 : 1); hideScreen(); }
     return;
@@ -272,19 +362,42 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pause(); app.stop(); }
+  else { app.resize(); app.start(); }
+});
 // A closed tab ends the run, and the player keeps the Legacy already earned.
 window.addEventListener('pagehide', () => {
   if (mode === 'run' || mode === 'paused' || mode === 'ending') { mode = 'menu'; bank(); }
 });
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
+function orderHint(): string | null {
+  if (armed) {
+    if (!touch) return t('Haz clic dentro del círculo dorado para usar la Arenga. Esc para cancelar.', 'Click inside the gold circle to Rally. Press Esc to cancel.');
+    return scene.preview
+      ? t('Toca el destino. Toca Arenga de nuevo para cancelar.', 'Tap a target. Tap Rally again to cancel.')
+      : t('Apunta a un aldeano activo o a una tropa.', 'Aim at a working villager or a troop.');
+  }
+  if (placing >= 0) {
+    const n = placing + 1, total = game.banners.length;
+    if (touch) return t(`Estandarte ${n}. Toca el destino.`, `Banner ${n}. Tap a destination.`);
+    return t(
+      `Estandarte ${n} de ${total}. Haz clic donde deba defender.${total > 1 ? ' Pulsa G para elegir otro.' : ''}`,
+      `Banner ${n} of ${total}. Click where you want it to defend.${total > 1 ? ' Press G to switch banners.' : ''}`,
+    );
+  }
+  return frozen ? t('Tiempo detenido. Da las órdenes que quieras.', 'Time is frozen. You can still give orders.') : null;
+}
+
 // ---- The loop ----
 
 app.ticker.add((ticker) => {
   const dt = Math.min(0.1, ticker.deltaMS / 1000);
   const scaled = dt * PACE * speed;
-  if (mode === 'run' && !frozen && !game.choosing) {
+  const rotating = needsRotation();
+  if (touch) $('#rotate').hidden = !rotating;
+  if (mode === 'run' && !rotating && !frozen && !game.choosing) {
     elapsed += dt;
     for (debt += scaled; debt >= STEP; debt -= STEP) game.step();
   }
@@ -296,18 +409,18 @@ app.ticker.add((ticker) => {
   scene.placing = at && held >= 0 ? { banner: held, at } : null;
   const aim = at && held < 0 ? game.aim(at) : null;
   scene.hovered = aim?.kind === 'banner' ? aim.index : -1;
-  scene.preview = aim?.kind === 'rally' ? aim.at : null;
+  const preview = touch ? (armed && rallyTarget ? game.aim(rallyTarget) : null) : aim;
+  scene.preview = preview?.kind === 'rally' ? preview.at : null;
   const shape = held >= 0 ? 'grabbing' : aim?.kind === 'banner' ? 'grab' : aim ? CURSORS[aim.kind] : armed ? 'crosshair' : '';
   if (app.canvas.dataset.shape !== shape) { app.canvas.dataset.shape = shape; app.canvas.style.cursor = shape; }
 
-  scene.draw(game, mode === 'paused' || frozen ? 0 : scaled, dt);
-  hud.update(game, { frozen, armed, speed });
+  scene.draw(game, mode === 'paused' || rotating || frozen ? 0 : scaled, dt);
+  hud.update(game, { frozen, armed, speed, placing });
   hud.place(scene.view);
   updateTip();
 
   const lesson = mode === 'run' && !frozen && !armed && held < 0 && !game.choosing && meta.runs === 0 ? hint(game, progress) : null;
-  const text = armed ? 'Haz clic dentro del círculo dorado para usar la Arenga. Esc para cancelar.'
-    : placing >= 0 ? `Estandarte ${placing + 1} de ${game.banners.length}. Haz clic donde deba defender.${game.banners.length > 1 ? ' Pulsa G para elegir otro.' : ''}` : frozen ? 'Tiempo detenido. Da las órdenes que quieras.' : lesson?.text ?? null;
+  const text = orderHint() ?? lesson?.text ?? null;
   $('#hint').hidden = text === null;
   if (text !== null) setText($('#hint'), text);
   const target = lesson?.target ? document.querySelector(lesson.target) : null;

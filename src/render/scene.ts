@@ -1,3 +1,4 @@
+import { t } from '../language.ts';
 import { Application, BitmapText, Container, Graphics, Sprite } from 'pixi.js';
 import { AGES, BANNER_RANGE, ENEMY, MAP, RALLY, SITES, TC, TOWER, WAVES, type Resource } from '../sim/data.ts';
 import { CAMP_AT, inRally, TOWER_AT, type Game, type GameEvent, type Point } from '../sim/game.ts';
@@ -86,8 +87,10 @@ export class Scene {
   private clock = 0;
   private smokeIn = 0;
   private readonly app: Application;
+  private readonly touch: boolean;
 
-  constructor(app: Application) {
+  constructor(app: Application, touch: boolean) {
+    this.touch = touch;
     this.app = app;
     const ground = new Sprite(toTexture('ground', paintGround));
     ground.position.set(-MARGIN.x, -MARGIN.y);
@@ -178,7 +181,7 @@ export class Scene {
       case 'frenzy': this.flashWith(0xff8a3a, 0.42); break;
       case 'phoenix': this.burst(TC, 0xff8a3a, 130, 430); this.flashWith(0xff8a3a, 0.8); this.shake = 20; break;
       case 'over': this.shake = 24; break;
-      case 'cleared': this.float({ x: TC.x, y: TC.y - 130 }, `+${e.legacy} Legado`, GOLD, 48, 1.9); break;
+      case 'cleared': this.float({ x: TC.x, y: TC.y - 130 }, t(`+${e.legacy} Legado`, `+${e.legacy} Legacy`), GOLD, 48, 1.9); break;
     }
   }
 
@@ -224,13 +227,19 @@ export class Scene {
 
   private frame(dt: number): void {
     const { width, height } = this.app.screen;
-    this.zoom = ease(this.zoom, this.close ? 1.75 : 1, 3.4, dt);
-    const base = Math.min(width / (MAP.w + 24), (height - INSET.top - INSET.bottom) / MAP.h);
-    const k = base * this.zoom, far = (this.zoom - 1) / 0.75;
+    if (this.touch) {
+      // The stage already excludes the controls. Keep the entire map in view.
+      this.zoom = this.close ? 1.75 : 1;
+    } else this.zoom = ease(this.zoom, this.close ? 1.75 : 1, 3.4, dt);
+    const { top, bottom } = this.touch ? { top: 0, bottom: 0 } : INSET;
+    const base = Math.min(width / (MAP.w + 24), (height - top - bottom) / MAP.h);
+    // The portrait menus use the town as a backdrop while play is suspended.
+    const k = this.touch && innerHeight >= innerWidth ? height / MAP.h : base * this.zoom;
+    const far = (this.zoom - 1) / 0.75;
     this.view.k = k;
     // From close, the town stands on the right, and the title is on the left.
     this.view.x = width / 2 - (MAP.w / 2) * k + far * Math.min(width * 0.2, 340);
-    this.view.y = INSET.top + (height - INSET.top - INSET.bottom) / 2 - (MAP.h / 2) * k + far * 50 * k;
+    this.view.y = top + (height - top - bottom) / 2 - (MAP.h / 2) * k + far * 50 * k;
     this.shake = Math.max(0, this.shake - dt * (this.shake * 5 + 4));
     this.root.scale.set(k);
     this.root.position.set(this.view.x + (Math.random() - 0.5) * this.shake, this.view.y + (Math.random() - 0.5) * this.shake);
@@ -277,8 +286,10 @@ export class Scene {
       sprite.tint = held || this.hovered === i ? 0xfff0a8 : 0xffffff;
       sprite.skew.x = Math.sin(this.clock * 2.4 + i) * 0.03;
       count.position.set(at.x + 20, at.y - 78);
-      if (count.text !== String(size)) count.text = String(size);
-      count.tint = size > 0 ? 0xffffff : 0xadb3c2;
+      const label = String(this.touch ? i + 1 : size);
+      if (count.text !== label) count.text = label;
+      if (this.touch) count.scale.set(Math.max(1, 16 / (30 * this.view.k)));
+      count.tint = this.touch || size > 0 ? 0xffffff : 0xadb3c2;
     });
   }
 

@@ -1,3 +1,9 @@
+import { LANGUAGE } from '../language.ts';
+
+// Use the same controls on tablets so that no action needs a mouse.
+export const touch = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', touch);
+
 export const $ = <T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): T => {
   const el = root.querySelector<T>(selector);
   if (!el) throw new Error(`Missing element: ${selector}`);
@@ -20,22 +26,45 @@ export function format(n: number): string {
   if (v < 10_000) return String(v);
   return v < 1_000_000 ? `${decimal(v / 1000)}k` : `${decimal(v / 1_000_000)}M`;
 }
-export const decimal = (n: number): string => (n >= 100 ? String(Math.round(n)) : n.toFixed(1).replace('.', ','));
+export function decimal(n: number): string {
+  if (n >= 100) return String(Math.round(n));
+  const text = n.toFixed(1);
+  return LANGUAGE === 'es' ? text.replace('.', ',') : text;
+}
 
 /** One tooltip for the whole interface. The text can change while the pointer stays. */
 const tips = new WeakMap<Element, () => string>();
 let tipOf: Element | null = null;
 export function setTip(el: HTMLElement, html: () => string): void {
   tips.set(el, html);
+  if (touch) {
+    el.addEventListener('pointerdown', () => {
+      timer = window.setTimeout(() => { tipOf = el; held = true; }, 450);
+    });
+    return;
+  }
   el.addEventListener('pointerenter', () => { tipOf = el; });
   el.addEventListener('pointerleave', () => { if (tipOf === el) tipOf = null; });
 }
+// Release closes the tip. Consume the click that follows a long press.
+let timer = 0, held = false;
+if (touch) {
+  const close = () => { clearTimeout(timer); tipOf = null; };
+  window.addEventListener('pointerdown', () => { close(); held = false; }, true);
+  window.addEventListener('pointerup', close);
+  window.addEventListener('pointercancel', close);
+  window.addEventListener('click', (e) => {
+    if (held) { e.preventDefault(); e.stopPropagation(); held = false; }
+  }, true);
+}
+
 export function updateTip(): void {
   const box = $('#tip');
   if (tipOf && !tipOf.isConnected) tipOf = null;
   box.hidden = tipOf === null;
   if (!tipOf) return;
   setHtml(box, tips.get(tipOf)!());
+  if (touch) return;
   const w = box.offsetWidth, h = box.offsetHeight;
   // On the map, the tooltip stands beside the sign and leaves the site in view.
   const sign = tipOf.closest('.sign')?.getBoundingClientRect();

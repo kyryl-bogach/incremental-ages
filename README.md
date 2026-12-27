@@ -2,7 +2,7 @@
 
 An incremental game with a medieval economy. Each site that you work is a site that you must defend.
 
-**Play it: [incrementalages.bogach.es](https://incrementalages.bogach.es)** (in Spanish, for a desktop browser)
+**Play it: [incrementalages.bogach.es](https://incrementalages.bogach.es)** (in English and Spanish)
 
 ![A raid: the troops defend the gold vein inside the circle of the rally](docs/screenshots/raid.webp)
 
@@ -12,6 +12,15 @@ When the town falls, spend the Legacy that you earned in a permanent tree, and g
 | Title | Start of a run | Legacy tree |
 |---|---|---|
 | ![Title screen](docs/screenshots/title.webp) | ![Start of a run](docs/screenshots/start.webp) | ![Legacy tree](docs/screenshots/tree.webp) |
+
+## Touch controls
+
+Turn the phone sideways to play. Turn it upright to pause.
+Tap a site to manage its workers and buildings. Hold a control to read its help.
+Drag a banner or tap its number and then the destination.
+To use the rally, tap Rally and then the map.
+
+![The touch layout on a phone](docs/screenshots/phone.webp)
 
 ## Run it
 
@@ -34,6 +43,7 @@ Add `?seed=5` to the address to repeat the same run.
 - `src/sim/data.ts`: all the content and the balance numbers. Change the difficulty here.
 - `src/render`: the PixiJS scene. `pixels.ts` has the drawing tools and the palette. `sprites.ts` and `ground.ts` draw all the art in code.
 - `src/ui`: HTML interface and screens. `frames.ts` draws the pixel frames that `style.css` uses.
+- `src/language.ts`: Spanish or English, from the preferences of the browser. Each text has both languages in one place.
 - `src/audio.ts` and `src/music.ts`: synthesized sound and music. There are no audio files.
 
 The browser keeps the progress in `localStorage`, in the key `incremental-ages.save`.

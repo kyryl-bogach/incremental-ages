@@ -1,16 +1,19 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Incremental Ages</title>
-    <meta name="description" content="Levanta un pueblo medieval, defiéndelo de los asaltos y vuelve más fuerte." />
+    <meta name="description" content="Build a medieval village, defend it against raids, and return stronger." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
-    <main id="stage"></main>
-    <div id="map-ui"></div>
+    <div id="field">
+      <main id="stage"></main>
+      <div id="map-ui"></div>
+    </div>
+    <div id="rotate" hidden></div>
     <div id="hud">
       <div id="stock"></div>
       <div id="raid"></div>
