@@ -1,6 +1,7 @@
 import { t } from '../language.ts';
-import { SITES } from '../sim/data.ts';
+import { BOSS_NAME, ENEMY, TC, WONDER } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
+import { read, write } from '../store.ts';
 import { touch } from './dom.ts';
 
 export interface Progress { rallied: boolean; moved: boolean }
@@ -24,8 +25,8 @@ const HINTS: Hint[] = [
       : t('Haz clic para usar la Arenga. El círculo aumenta la producción y el daño.', 'Click to Rally. The circle boosts production and damage.'),
     target: '#rally', when: () => true, done: (g, p) => p.rallied || g.time > 75 },
   { text: touch
-      ? t('Toca la moneda del Filón y pulsa +.', 'Tap the coin by the castle, then + to mine gold.')
-      : t('Nadie recoge oro. Pasa el ratón por el Filón y pulsa +, o la tecla 3, para mandar a alguien.', 'Nobody is mining gold. Hover over the Gold Seam and click +, or press 3 to send a villager.'),
+      ? t('Toca la moneda junto al castillo y pulsa +.', 'Tap the coin by the castle, then + to mine gold.')
+      : t('Nadie recoge oro. Pasa el ratón por el yacimiento de oro cercano y pulsa +, o la tecla 3, para mandar a alguien.', 'Nobody is mining gold. Hover over the nearby gold site and click +, or press 3 to send a villager.'),
     target: touch ? '[data-marker="2"]' : '[data-site="2"]', when: (g) => g.villagers.length > 2, done: (g) => g.workers(2) > 0 },
   { text: touch
       ? t('Prepara la defensa. Crea un soldado con comida y oro.', 'Prepare to defend. Train a soldier with food and gold.')
@@ -46,16 +47,62 @@ const HINTS: Hint[] = [
   { text: touch
       ? t('Los yacimientos lejanos con campamento dan el doble.', 'Distant sites with camps yield twice as much.')
       : t('Fuera de la zona del castillo hay yacimientos ricos. Con campamento dan el doble que los cercanos. ¿Te atreves?', 'Rich sites lie beyond the castle walls. With a camp, they yield twice as much as nearby sites. Worth the risk?'),
-    target: touch ? '[data-marker="3"]' : '[data-site="3"]', when: (g) => g.villagers.length > 8, done: (g) => SITES.some((s, i) => s.rich && g.workers(i) > 0) },
+    target: touch ? '[data-marker="3"]' : '[data-site="3"]', when: (g) => g.villagers.length > 8, done: (g) => g.map.some((s, i) => s.rich && g.workers(i) > 0) },
   { text: touch
       ? t('Tienes otro estandarte. Pon uno en cada círculo rojo.', 'You have a new banner. Put one in each red circle.')
       : t('Tienes otro estandarte y el ejército se ha dividido. Pon uno en cada círculo rojo.', 'Your army has split between two banners. Put one in each red circle.'),
     when: (g) => g.banners.length > 1 && g.next.eta < 14 && g.next.groups.length > 1, done: (g) => g.banners.length > 1 && g.next.groups.length > 1 && g.next.groups.every((it) => it.target < 0 || g.guards(it.target) > 0) },
 ];
 
-export const createHints = () => {
-  let i = 0;
-  return (g: Game, p: Progress): Hint | null => {
+/** What appears later. Each one shows once in the life of a save, in any run, for a short time. */
+interface News { id: string; text: string | ((g: Game) => string); target?: string; when: (g: Game) => boolean; done?: (g: Game) => boolean }
+const NEWS: News[] = [
+  { id: 'boss', text: (g) => t(`Vence a tu rival y la tierra es tuya. Lleva todos los estandartes al castillo.`, `Defeat ${BOSS_NAME[g.place.boss]!.replace(/^The/, 'the')} and the land is yours. Bring every banner to the castle.`), when: (g) => g.final },
+  { id: 'ram', text: touch
+      ? t('Un ariete va al castillo. Solo los soldados lo paran.', 'A ram heads for the castle. Only soldiers stop it.')
+      : t('Un ariete va hacia el castillo, y las flechas no lo paran. Lleva allí un estandarte con soldados.', 'A ram heads for the castle, and arrows do not stop it. Bring a banner with soldiers.'),
+    when: (g) => g.enemies.some((e) => ENEMY[e.kind].siege && e.target < 0 && Math.hypot(e.x - TC.x, e.y - TC.y) < 420), done: (g) => g.enemies.every((e) => !ENEMY[e.kind].siege) },
+  { id: 'storm', text: touch
+      ? t('Ventisca: todos van despacio y el trabajo rinde la mitad.', 'Blizzard: everybody is slow and the work yields half.')
+      : t('Ventisca. Todos andan despacio, también la horda, y el trabajo rinde la mitad hasta que pase.', 'Blizzard. Everybody walks slowly, the horde too, and the work yields half until it ends.'), when: (g) => g.storm > 0 },
+  { id: 'pay', text: touch
+      ? t('Ya puedes pagar la Maravilla. La horda responderá.', 'You can pay for the Wonder now. The horde will answer.')
+      : t('Ya puedes pagar la primera fase de la Maravilla. La horda verá las obras, así que prepara la defensa.', 'You can pay for the first stage of the Wonder. The horde will see the works, so prepare to defend.'),
+    target: '[data-act=age]', when: (g) => g.canPay(g.wonderCost), done: (g) => g.wonder.left > 0 || g.wonder.stage > 0 },
+  { id: 'wonder', text: touch
+      ? t('Ahora levanta la Maravilla. Cada fase da un poder.', 'Now raise the Wonder. Each stage gives a power.')
+      : t('Ahora levanta la Maravilla. Cada fase da un poder, y la última trae la batalla por la tierra.', 'Now raise the Wonder. Each stage gives a power, and the last one brings the battle for the land.'),
+    target: '[data-act=age]', when: (g) => g.age >= WONDER.age && g.wonder.stage === 0 && g.wonder.left === 0 },
+  { id: 'king', text: touch
+      ? t('El Rey acude donde lances la Arenga.', 'The King goes where you Rally.')
+      : t('El Rey lucha contigo. Acude al lugar donde lances la Arenga, y vuelve si cae.', 'The King fights with you. He goes where you Rally, and he comes back if he falls.'),
+    target: '#rally', when: (g) => g.mods.king > 0 && g.time > 4, done: (g) => g.rally.cooldown > 0 && g.time > 10 },
+  { id: 'passes', text: touch
+      ? t('Aquí los asaltos solo entran por los dos pasos.', 'Raids enter only through the two passes here.')
+      : t('En el desierto los asaltos solo entran por el paso del oeste y el del este. Defiende los pasos.', 'In the desert the raids enter only through the west pass and the east pass. Hold the passes.'),
+    when: (g) => g.place.passes !== undefined && g.time > 4 },
+  { id: 'caravan', text: touch
+      ? t('Tus tierras mandan caravanas con recursos.', 'Your lands send caravans with goods.')
+      : t('Las tierras conquistadas mandan caravanas con recursos. Cuantas más tierras, más traen.', 'The conquered lands send caravans with goods. More lands bring more.'),
+    target: '#stock', when: (g) => g.mods.tribute.gold > 0 && g.time > 9 },
+];
+const SEEN = 'incremental-ages.news';
+/** Seconds of the run that one of them stays. */
+const STAY = 7;
+
+/** `lessons` is false when the player already knows the basics. What is new shows in any run. */
+export const createHints = (lessons = true) => {
+  const seen = new Set((read(SEEN) ?? '').split(','));
+  let i = 0, now: News | null = null, until = 0;
+  return (g: Game, p: Progress): Pick<Hint, 'text' | 'target'> | null => {
+    if (now && (g.time > until || now.done?.(g))) now = null;
+    if (!now && (now = NEWS.find((n) => !seen.has(n.id) && n.when(g) && !n.done?.(g)) ?? null)) {
+      seen.add(now.id);
+      write(SEEN, [...seen].filter(Boolean).join(','));
+      until = g.time + STAY;
+    }
+    if (now) return { text: typeof now.text === 'string' ? now.text : now.text(g), target: now.target };
+    if (!lessons) return null;
     while (i < HINTS.length && HINTS[i].done(g, p)) i++;
     const hint = HINTS[i];
     return hint?.when(g) ? hint : null;

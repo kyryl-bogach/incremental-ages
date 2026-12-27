@@ -21,15 +21,27 @@ export function setHtml(el: HTMLElement, value: string): void {
 export function setClass(el: HTMLElement, name: string, on: boolean): void { if (el.classList.contains(name) !== on) el.classList.toggle(name, on); }
 export function setVar(el: HTMLElement, name: string, value: string): void { if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value); }
 
-export function format(n: number): string {
-  const v = Math.floor(n);
-  if (v < 10_000) return String(v);
-  return v < 1_000_000 ? `${decimal(v / 1000)}k` : `${decimal(v / 1_000_000)}M`;
+const UNITS = ['', 'k', 'M', 'B', 'T'];
+/** A number that fits in a small place. `whole` is the first number that gets a unit. */
+export function format(n: number, whole = 10_000): string {
+  let v = Math.floor(n), i = 0;
+  if (v < whole) return String(v);
+  while (v >= 999.5 && i < UNITS.length - 1) { v /= 1000; i++; }
+  return v >= 10_000 ? v.toExponential(1) : decimal(v).replace(/[.,]0$/, '') + UNITS[i];
 }
 export function decimal(n: number): string {
   if (n >= 100) return String(Math.round(n));
   const text = n.toFixed(1);
   return LANGUAGE === 'es' ? text.replace('.', ',') : text;
+}
+/** A rate keeps its decimals only while it is small. */
+export const rate = (n: number): string => (n < 100 ? decimal(n) : format(n));
+export const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);
+/** The eras count from one, as the player reads them. */
+export function roman(n: number): string {
+  let left = n, text = '';
+  for (const [value, sign] of [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']] as const) while (left >= value) { text += sign; left -= value; }
+  return text;
 }
 
 /** One tooltip for the whole interface. The text can change while the pointer stays. */

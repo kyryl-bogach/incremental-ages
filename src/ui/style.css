@@ -49,12 +49,36 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 @keyframes hop { 40% { translate: 0 -4px; } }
 
 #raid { position: absolute; left: 50%; top: 12px; translate: -50% 0; min-width: 440px; }
-.track { display: flex; gap: 3px; margin-bottom: 6px; }
-.track i { flex: 1; height: 8px; background: var(--night); display: grid; place-items: center; }
-.track i.past { background: var(--gold); }
-.track i.now { background: #ff4b3a; animation: blink .6s infinite alternate steps(2); }
-.track i:last-child { flex: none; width: 22px; background: none; animation: none; }
-.track i .icon { margin: -8px 0; }
+/* The path to the conquest. Each step fills while the player saves for it. */
+#path { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+#path i { position: relative; flex: 1; height: 9px; background: var(--night); }
+#path i::before { content: ''; position: absolute; inset: 0 auto 0 0; }
+#path i.past::before { width: 100%; background: var(--gold); box-shadow: inset 0 3px #ffeb9c; }
+#path i.now::before { width: var(--part); background: #e0912a; transition: width .3s; }
+#path.working i.now::before { background: repeating-linear-gradient(90deg, var(--gold) 0 9px, #e0912a 9px 18px); animation: works .7s linear infinite; }
+@keyframes works { to { background-position-x: 18px; } }
+#path :is(i, em) .icon { position: absolute; max-width: 28px; max-height: 26px; object-fit: contain; right: -4px; top: 50%; translate: 0 -50%; filter: brightness(.45) saturate(.3); z-index: 1; }
+#path i.now .icon, #path em .icon { filter: none; }
+#path i.past .icon { filter: none; }
+#path i.now .icon { animation: hop .9s infinite; }
+#path em { position: relative; width: 26px; }
+#path:has(i:first-child .icon) { gap: 6px; }
+
+/* The last battle. */
+#raid.final { border-image-source: var(--f-danger); }
+#raid.final :is(#path, .raid-main) { display: none; }
+#boss { display: flex; align-items: center; gap: 12px; }
+#boss .face { flex: none; width: 58px; height: 56px; display: grid; place-items: center; overflow: hidden; }
+#boss > div { flex: 1; display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 3px 10px; }
+#boss strong { font: 400 38px/30px 'Jacquard 24', serif; }
+#boss em { font-style: normal; font-size: 24px; line-height: 24px; }
+#boss .lives { display: flex; align-items: center; gap: 5px; font-size: 18px; line-height: 20px; color: #ffd0b8; }
+.bar { position: relative; background: var(--night); }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--gold); }
+#boss .bar { grid-column: 1 / -1; height: 18px; border: 3px solid var(--night); }
+#boss .bar i { background: #ff7a62; box-shadow: inset 0 4px #ffb08a, inset 0 -4px #cf3b32; transition: width .15s; }
+#boss .bar u { position: absolute; top: -6px; bottom: -6px; width: 4px; translate: -50% 0; background: var(--bone); }
+#boss .bar u.past { opacity: .35; }
 @keyframes blink { to { opacity: .45; } }
 .raid-main { display: flex; align-items: center; gap: 12px; }
 .raid-main > div { flex: 1; }
@@ -71,6 +95,21 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 #speed { width: 58px; height: 46px; }
 .legacy { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
 .legacy b { font-size: 32px; line-height: 28px; font-weight: 400; color: var(--gold); }
+
+#status { position: absolute; right: 14px; top: 74px; display: grid; justify-items: end; gap: 6px; }
+#helpers { display: flex; gap: 4px; }
+#helpers .btn { height: 42px; min-height: 0; gap: 5px; border-width: 6px; border-image-width: 6px; font-size: 18px; }
+#helpers .btn:not(.on) .icon { filter: saturate(0) brightness(.7); }
+.chip { display: flex; align-items: center; gap: 8px; height: 46px; border: 6px solid transparent; border-image: var(--f-panel) 9 fill / 6px; }
+.chip b { font-size: 21px; line-height: 20px; font-weight: 400; white-space: nowrap; }
+.chip.storm { border-image-source: var(--f-blue); }
+.chip.storm .icon { height: 24px; width: auto; }
+.chip.king > div { display: grid; gap: 3px; min-width: 84px; }
+.chip.king .icon { max-height: 40px; }
+.chip.king .bar { height: 8px; }
+.chip.king .bar i { background: var(--green); }
+.chip.king.away .icon { filter: saturate(0) brightness(.5); }
+.chip.king.away .bar i { background: var(--soft); }
 
 /* Bottom row */
 #dock { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; width: min(1400px, calc(100% - 28px)); display: grid; grid-template: 1fr 1fr / repeat(4, minmax(0, 1fr)) minmax(0, 1.05fr) minmax(0, 1.2fr) 176px; gap: 4px 8px; }
@@ -109,8 +148,27 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 .card i { font-style: normal; display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 24px; line-height: 26px; min-height: 26px; }
 .card > kbd { position: absolute; left: -3px; top: -3px; z-index: 1; }
 .card.ready kbd, .btn.on kbd, .btn.primary kbd { background: #b06f1b; color: var(--bone); }
-.card[data-act=age] .art { width: 84px; }
-.card[data-act=age] .art .icon { width: 84px; height: auto; }
+.card[data-act=age]:not(.wonder) .art { width: 84px; }
+.card[data-act=age]:not(.wonder) .art .icon { width: 84px; height: auto; }
+/* The Wonder has three prices, so its picture leaves them room. */
+.card.wonder:not(.ready) { border-image-source: var(--f-royal); }
+.card.wonder:not(.ready) .art { filter: none; }
+.card.wonder .art { width: 44px; height: 44px; margin: 0; }
+.card.wonder .art .icon { max-width: 44px; max-height: 44px; object-fit: contain; }
+.card.wonder { flex-wrap: wrap; gap: 0 8px; align-content: center; }
+.card.wonder .text { display: contents; }
+.card.wonder .text b { flex: 1 0 calc(100% - 56px); order: 0; line-height: 44px; margin-right: -4px; }
+.card.wonder .text small { position: absolute; right: 2px; top: -3px; font-size: 16px; line-height: 16px; }
+.card.wonder .text i { flex: 1 0 100%; flex-wrap: nowrap; justify-content: space-between; gap: 6px; font-size: clamp(18px, 1.5vw, 23px); }
+.card.wonder i .cost { gap: 3px; }
+.card.wonder i .icon { height: 17px; width: auto; }
+.card.wonder i:empty { display: none; }
+.card.wonder.done { border-image-source: var(--f-gilt); }
+.card.wonder.done .text { color: var(--gold); }
+.card.working { border-image-source: var(--f-gilt); }
+.card.working::before { height: auto; top: -4px; width: var(--paid); right: auto; background: repeating-linear-gradient(115deg, #6d5320 0 14px, #5a4416 14px 28px); animation: dig 1s linear infinite; }
+@keyframes dig { to { background-position-x: 31px; } }
+.card.working small { color: var(--gold); }
 .orders { display: grid; gap: 4px; align-content: stretch; }
 .orders .btn { justify-content: flex-start; min-height: 0; border-width: 6px; border-image-width: 6px; line-height: 18px; }
 .orders .btn span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
@@ -198,15 +256,7 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 .sheet { width: min(680px, 100%); display: grid; gap: 18px; padding: 16px 22px 20px; }
 .sheet h2 { font-size: 72px; }
 .sheet > p { font-size: 26px; color: var(--soft); }
-.result h2 { color: var(--red); }
-.result.won h2 { color: var(--gold); }
-.road { display: flex; gap: 4px; }
-.road i { flex: 1; height: 34px; display: grid; place-items: center; font-style: normal; background: var(--night); color: #5d8583; }
-.road i.past { background: #f2b935; color: var(--ink); animation: stamp .25s calc(var(--i) * 55ms) backwards; }
-.road i.best { box-shadow: 0 5px 0 var(--blue); }
 @keyframes stamp { from { opacity: 0; scale: 2; } }
-.result .gain { display: flex; align-items: center; gap: 14px; color: var(--gold); font-size: 32px; }
-.result .gain b { font-size: 92px; line-height: 70px; font-weight: 400; }
 .sheet dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .sheet dt { color: var(--soft); }
 .sheet dd { font-size: 36px; line-height: 34px; }
@@ -248,9 +298,12 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 .node .pips { display: flex; gap: 3px; min-height: 7px; }
 .node .pips i { width: 11px; height: 7px; background: #29474e; }
 .node .pips i.on { background: var(--c); }
+.node .pips:not(:has(i)) { position: absolute; top: 58px; min-height: 0; padding: 0 6px 1px; font-size: 19px; line-height: 17px; background: var(--night); z-index: 1; }
 .node b { font-size: 21px; line-height: 19px; font-weight: 400; white-space: nowrap; }
 .node .price { display: flex; gap: 5px; align-items: center; font-size: 21px; line-height: 19px; color: var(--soft); }
 .node.can .price { color: var(--gold); }
+/* The lines go behind the words. */
+.node:not(.locked) > :is(b, .price) { padding: 0 5px; background: rgb(17 33 38 / .82); }
 .node.bought .face { animation: bought .5s; }
 @keyframes bought { 25% { scale: 1.45; border-image-source: var(--f-hot); } }
 .detail { align-self: center; display: grid; gap: 14px; border: 9px solid transparent; border-image: var(--f-paper) 9 fill / 9px; color: var(--ink); padding: 12px 14px; min-height: 260px; align-content: start; font-size: 24px; line-height: 25px; }
@@ -268,7 +321,6 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   .raid-main div span { font-size: 16px; letter-spacing: -.4px; }
   #hint { font-size: 20px; top: 91px; }
   #corner { gap: 4px; }
-  #auto { font-size: 16px; padding: 0; }
   .legacy { padding: 0; gap: 4px; }
   .legacy b, .res b { font-size: 28px; }
   #stock { gap: 4px; }
@@ -280,14 +332,14 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   #dock { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.05fr) minmax(0, 1.2fr) 140px; }
   .card { gap: 4px; }
   .card .art { width: 48px; overflow: hidden; }
-  .card[data-act=age] .art { display: none; }
+  .card[data-act=age]:not(.wonder) .art { display: none; }
   .card b { font-size: 21px; line-height: 20px; }
   .card i { font-size: 21px; gap: 0 6px; }
   .orders kbd { display: none; }
   .tree { grid-template-columns: minmax(0, 1fr) 240px; }
 }
 @media (max-width: 1140px) { .card:not(.small) .art, .card.small small { display: none; } .card:not(.small) .text { padding-left: 22px; } }
-@media (max-height: 800px) { .node .face { width: 70px; height: 70px; } .node { translate: -50% -36px; } }
+@media (max-height: 800px) { .node .face { width: 70px; height: 70px; } .node { translate: -50% -36px; } .node .pips:not(:has(i)) { top: 50px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
 
 /* The field owns the map coordinates. Controls stay in CSS pixels. */
@@ -305,7 +357,7 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 
-  kbd, .track, .ring-label, #corner #settings { display: none; }
+  kbd, .ring-label, #corner #settings { display: none; }
   button { touch-action: manipulation; }
   #field, #hud, #screen { position: fixed; inset: var(--top) var(--right) var(--bottom) var(--left); }
   #field { touch-action: none; overflow: hidden; }
@@ -328,6 +380,30 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   .raid-main div span { font-size: 16px; line-height: 15px; }
   #eta { font-size: 34px; min-width: 38px; line-height: 32px; }
   #pause { width: 48px; height: 100%; }
+  #raid { position: relative; left: 0; top: 0; }
+  #path { position: absolute; inset: auto -2px -3px; gap: 2px; margin: 0; }
+  #path i { height: 5px; }
+  #path i.past::before { box-shadow: none; }
+  #path em { width: 14px; }
+  #path em .icon { height: 14px; width: auto; right: 0; }
+  .raid-main { padding-bottom: 3px; }
+  #boss { height: 100%; gap: 5px; }
+  #boss .face { width: 34px; height: 34px; }
+  #boss .face .icon { max-width: 34px; max-height: 34px; object-fit: contain; }
+  #boss > div { gap: 1px 6px; }
+  #boss strong { font-size: 24px; line-height: 16px; white-space: nowrap; }
+  #boss em, #boss .lives { font-size: 16px; line-height: 15px; white-space: nowrap; }
+  #boss .lives .icon { height: 14px; width: auto; }
+  #boss .bar { height: 11px; border-width: 2px; }
+  #boss .bar u { top: -3px; bottom: -3px; width: 2px; }
+
+  #status { left: 3px; right: auto; top: 3px; justify-items: start; gap: 2px; pointer-events: none; }
+  .chip { height: 30px; gap: 4px; border-width: 4px; border-image-width: 4px; }
+  .chip b { font-size: 17px; line-height: 14px; }
+  .chip.storm .icon { height: 16px; }
+  .chip.king > div { min-width: 46px; gap: 1px; }
+  .chip.king .icon { max-height: 24px; width: auto; }
+  .chip.king .bar { height: 5px; }
 
   #dock, .orders {
     position: absolute;
@@ -376,6 +452,8 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   #banner { position: fixed; top: 26dvh; font-size: min(6vw, 54px); }
   &.playing #toast { top: calc(var(--top) + var(--strip) + 36px); }
   &:has(#screen:not([hidden])) #toast { display: none; }
+  @media (orientation: landscape) { &.playing #toast { top: calc(var(--top) + var(--strip) + 2px); } }
+  #dock .card.wonder .text b { font-size: 18px; letter-spacing: -.3px; }
   @media (orientation: landscape) and (max-width: 760px) {
     #stock { flex: 1.35; }
     .res .icon, #health .icon { height: 18px; }
@@ -451,6 +529,10 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
     #corner { grid-area: 1 / 2; }
     #pause { width: 100%; }
     #raid { grid-column: 1 / -1; }
+    #boss .face { width: 24px; height: 22px; }
+    #boss .face .icon { max-width: 24px; max-height: 24px; }
+    #boss strong { font-size: 20px; line-height: 13px; }
+    #boss .bar { height: 8px; }
     .raid-main, .raid-main > div { display: flex; align-items: center; justify-content: center; gap: 8px; }
     .raid-main > div { flex: none; }
     #eta { font-size: 24px; line-height: 18px; min-width: 22px; }
@@ -515,7 +597,8 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   .title > p { font-size: 23px; line-height: 23px; }
   .title .record { font-size: 19px; }
   .buttons, #settings { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  #settings .legacy, #settings #auto { height: 46px; }
+  #settings .legacy, #helpers .btn { height: 46px; }
+  #helpers { gap: 6px; flex-wrap: wrap; }
   .btn.big, .detail .btn { font-size: 21px; padding: 0 6px; min-height: 48px; }
   .help { gap: 5px; font-size: 18px; line-height: 18px; }
   .help li { grid-template-columns: 38px 1fr; gap: 6px; }
@@ -525,30 +608,13 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   .sheet > p, .ages p { font-size: 20px; }
   .sheet dl { font-size: 17px; gap: 6px; }
   .sheet dd { font-size: 25px; line-height: 24px; }
-  .road { gap: 2px; font-size: 16px; }
-  .road i { height: 25px; }
-  .road .icon { max-width: 100%; height: auto; }
-  .result .gain { font-size: 24px; }
-  .sheet.result .news { max-height: 22dvh; overflow-y: auto; overscroll-behavior: contain; }
-  .sheet.result .news p { gap: 6px; }
-  .sheet.result .news .icon { max-height: 24px; max-width: 24px; }
   .sheet .buttons .btn { font-size: 19px; }
   @media (orientation: landscape) and (max-height: 500px) {
     .sheet, .title { gap: 6px; padding: 6px 10px; }
     .title { padding-left: 4vw; }
     .title:has(.record) h1 { font-size: 60px; }
     .title .btn.big { font-size: 19px; padding: 0 4px; }
-    .sheet.result h2 { font-size: 40px; }
-    .sheet.result .news { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 60px; }
-    .sheet.result .gain b { font-size: 36px; line-height: 32px; }
-    .sheet.result .gain .icon { height: 30px; }
-    .sheet.result:has(.fury) .news { max-height: 30px; }
-    .tree header .fury small { font-size: 14px; }
-    .tree header:has(.fury) h2 { font-size: 28px; }
-    .tree header:has(.fury) .btn.big { font-size: 18px; }
   }
-  .result .gain .icon { height: 40px; width: auto; }
-  .result .gain b { font-size: 48px; line-height: 44px; }
   .ages, .choices, .choice { gap: 8px; }
   .choice { padding: 8px; }
   .choice:hover { translate: none; }
@@ -569,7 +635,7 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
   .node b, .node .price { display: none; }
   .node .pips { min-height: 4px; gap: 2px; }
   .node .pips i { width: 7px; height: 4px; }
-  .node .pips:not(:has(i)) { position: absolute; bottom: -3px; background: var(--night); line-height: 16px; }
+  .node .pips:not(:has(i)) { top: auto; padding: 0; font-size: inherit; bottom: -3px; background: var(--night); line-height: 16px; }
   .graph line { stroke-width: 3px; }
   .detail { padding: 6px; min-height: 0; font-size: 19px; line-height: 19px; gap: 8px; }
   .detail h3 { font-size: 28px; line-height: 26px; }
@@ -587,8 +653,6 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
     .title .record { font-size: 18px; }
     .title:has(.record) { gap: 10px; padding-block: 12px; }
     .title:has(.record) h1 { font-size: clamp(60px, 16vw, 110px); }
-    .tree:has(.fury) { grid-template-rows: auto minmax(295px, 1fr) auto; }
-    .tree:has(.fury) .detail { min-height: 182px; }
     .title h1 { font-size: clamp(72px, 20vw, 116px); }
     .choices { grid-template-columns: 1fr; }
     .tree { grid-template: auto minmax(308px, 1fr) auto / 1fr; padding-inline: 3px; overflow-x: clip; }
@@ -598,9 +662,10 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
     .node .face { height: 40px; }
     .detail { min-height: 206px; }
     .tree header { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
-    .tree header .fury { grid-column: 1 / -1; grid-row: 2; }
     .tree header .btn.big { font-size: 19px; }
     .tree header .purse b { font-size: clamp(24px, 6vw, 30px); }
     .tree h2 { font-size: clamp(28px, 7.8vw, 48px); }
   }
 }
+/* A choice covers the map, and the big words of the map must not show through it. */
+body:has(#screen:not([hidden])) #banner { visibility: hidden; }

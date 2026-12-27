@@ -10,6 +10,10 @@ const FRAMES: Record<string, [fill: string, light: string, dark: string, edge?: 
   hot: ['#ffcf55', '#fff6c9', '#c98524', '#3d2412'],
   danger: ['#a32a30', '#ea6a4e', '#5e1728'],
   blue: ['#2b4f9e', '#7fb0ee', '#1d2f6b'],
+  // The Wonder and what lasts: gilt on dark. The crowns: night blue with a gold line.
+  gilt: ['#4a3a17', '#f2b935', '#8a6420'],
+  royal: ['#1d2b57', '#5570b8', '#121b3a'],
+  crown: ['#1b2650', '#f2b935', '#8a6420'],
   paper: ['#f3e6c6', '#fffaf0', '#cbb283', '#3d2a26'],
 };
 

@@ -4,7 +4,7 @@ import '@fontsource/jersey-20';
 import 'pixi.js/unsafe-eval';
 import { Application } from 'pixi.js';
 import './ui/style.css';
-import { playBuy, playClick, playEra, playEvent, playFeat, playVictory, setMood, setMusic, setMuted, unlockAudio } from './audio.ts';
+import { playArrival, playBuy, playClick, playEra, playEvent, playFeat, playVictory, setMood, setMusic, setMuted, unlockAudio } from './audio.ts';
 import { LANGUAGE, t } from './language.ts';
 import { PACE } from './clock.ts';
 import { read, remove, write } from './store.ts';
@@ -235,7 +235,7 @@ function play(run: Open): void {
   ({ id: runId, game } = run);
   hud.setLand(game);
   setMood(game.place.id);
-  hint = createHints();
+  hint = createHints(meta.runs === 0);
   progress = { rallied: false, moved: false };
   frozen = false;
   placing = -1;
@@ -371,9 +371,15 @@ function openEra(): void {
   });
 }
 
+const upper = (text: string) => text[0].toUpperCase() + text.slice(1);
+
 function react(e: GameEvent): void {
   scene.handle(e);
   playEvent(e);
+  if (e.type === 'wave' || e.type === 'answer' || e.type === 'bossCalls') {
+    const wave = e.type === 'wave' ? e.n : 0;
+    playArrival(game.enemies.filter((it) => it.wave === wave).map((it) => it.kind));
+  }
   if (e.type === 'wave') buzz([40, 60, 40]);
   else if (e.type === 'tcHit' || e.type === 'destroyed') buzz(35);
   else if (e.type === 'over' || e.type === 'boss') buzz([80, 60, 160]);
@@ -386,8 +392,8 @@ function react(e: GameEvent): void {
   else if (e.type === 'answer') announce(t('¡La horda ha visto las obras!', 'The horde has seen the works!'), 'danger');
   else if (e.type === 'wonder' && e.what === 'done') announce(t(`${STAGES[e.stage - 1].name}, en pie`, `${STAGES[e.stage - 1].name} complete`), 'good');
   else if (e.type === 'boss') { announce(t(`¡Llega ${BOSS_NAME[e.who]}!`, `${BOSS_NAME[e.who]} is here!`), 'danger'); setMood('boss'); }
-  else if (e.type === 'bossCalls') announce(t(`${BOSS_NAME[e.who]} pide refuerzos`, `${BOSS_NAME[e.who]} calls for help`), 'danger');
-  else if (e.type === 'bossRises') announce(t(`${BOSS_NAME[e.who]} se levanta`, `${BOSS_NAME[e.who]} rises again`), 'danger');
+  else if (e.type === 'bossCalls') announce(t(`${upper(BOSS_NAME[e.who]!)} pide refuerzos`, `${BOSS_NAME[e.who]} calls for help`), 'danger');
+  else if (e.type === 'bossRises') announce(t(`${upper(BOSS_NAME[e.who]!)} se levanta`, `${BOSS_NAME[e.who]} rises again`), 'danger');
   else if (e.type === 'storm' && e.on) announce(t('Ventisca', 'Blizzard'), 'frenzy');
   else if (e.type === 'over') {
     end();
@@ -621,7 +627,7 @@ app.ticker.add((ticker) => {
   hud.update(game, { frozen, armed, speed, placing });
   updateTip();
 
-  const lesson = mode === 'run' && !frozen && !armed && held < 0 && !game.stopped && meta.runs === 0 ? hint(game, progress) : null;
+  const lesson = mode === 'run' && !frozen && !armed && held < 0 && !game.stopped ? hint(game, progress) : null;
   const text = orderHint() ?? lesson?.text ?? null;
   $('#hint').hidden = text === null;
   if (text !== null) setText($('#hint'), text);

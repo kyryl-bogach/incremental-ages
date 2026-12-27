@@ -1,0 +1,175 @@
+/* The campaign map and the New Era. */
+#screen.map { background: #12324e; }
+.campaign { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 380px; height: 100%; overflow: hidden; }
+.campaign > header { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; padding: 10px 18px; background: var(--night); }
+.campaign h2 { font-size: 56px; color: var(--gold); }
+.campaign .age { font-size: 25px; padding: 2px 12px; background: #1b2650; color: #cfdcff; }
+.campaign nav { display: flex; gap: 8px; margin-left: auto; }
+.campaign nav .btn { font-size: 23px; min-height: 50px; padding: 0 8px; }
+.btn.royal { border-image-source: var(--f-crown); color: #e2e9ff; }
+.btn.royal:hover { filter: brightness(1.2); }
+.cost.crowns .icon { height: 22px; width: auto; }
+.glow { animation: glow 1s infinite alternate; }
+@keyframes glow { from { box-shadow: 0 0 0 0 rgb(255 216 77 / .7), 0 0 14px rgb(255 216 77 / .4); } to { box-shadow: 0 0 0 7px rgb(255 216 77 / .35), 0 0 40px rgb(255 216 77 / .9); } }
+
+.world { position: relative; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; }
+.ground { position: relative; height: 100%; }
+.ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.realm { position: absolute; translate: -50% -50%; display: grid; justify-items: center; gap: 5px; z-index: 1; }
+.realm .scene { position: relative; display: block; box-shadow: 0 0 0 3px var(--night), 0 9px 0 rgb(11 22 28 / .45); transition: scale .12s; }
+.realm:hover .scene { scale: 1.06; }
+.realm > b { font-size: 22px; line-height: 22px; font-weight: 400; padding: 1px 9px 3px; background: var(--night); white-space: nowrap; }
+.realm.done > b { background: #5a4416; color: var(--gold); }
+.realm.open .scene { box-shadow: 0 0 0 3px var(--night), 0 0 0 6px var(--gold), 0 12px 0 rgb(11 22 28 / .45); }
+.realm.open:not(.chosen, .gate) { animation: bob 1s infinite alternate; }
+@keyframes bob { to { translate: -50% calc(-50% - 6px); } }
+.realm.closed .scene > .icon { filter: brightness(.32) saturate(.5); }
+.realm.closed > b { color: #7d9ba0; }
+.realm .scene i { position: absolute; inset: 0; display: grid; place-items: center; }
+.realm .won { position: absolute; right: -16px; top: -34px; transform-origin: 0 100%; animation: sway 1.6s infinite alternate; }
+@keyframes sway { from { rotate: -2deg; } to { rotate: 3deg; } }
+.realm.chosen { z-index: 3; }
+.realm.chosen > b { margin-top: 9px; }
+.realm.chosen .scene { scale: 1.12; box-shadow: 0 0 0 3px var(--night), 0 0 0 7px var(--bone), 0 14px 0 rgb(11 22 28 / .45); }
+.realm.gate .scene { padding: 10px; background: #1b2650; }
+.realm.gate.closed .scene > .icon { filter: brightness(.6) saturate(.7); }
+.realm.gate.glow { animation: none; }
+.realm.gate.glow .scene { animation: glow 1s infinite alternate; }
+.host { position: absolute; z-index: 2; translate: -50% -78%; display: flex; align-items: end; padding: 3px 8px 5px 5px; border: 6px solid transparent; border-image: var(--f-blue) 9 fill / 6px; pointer-events: none; animation: tread .5s infinite alternate steps(2); }
+.host b { font-size: 25px; line-height: 22px; font-weight: 400; margin-left: 7px; }
+@keyframes tread { to { translate: -50% calc(-78% - 4px); } }
+
+.campaign .detail { align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; min-height: 0; padding: 8px 12px; }
+.info { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; scrollbar-width: thin; min-height: 0; }
+.info header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tag { display: inline-flex; align-items: center; gap: 6px; font-size: 19px; line-height: 20px; padding: 1px 9px 3px; background: #cf3b32; color: #fff6df; }
+.tag.done { background: #2f7a3b; }
+.tag.closed { background: #7c5a3a; }
+.tag .icon { height: 14px; width: auto; }
+.info .about { color: #7c5a3a; }
+.info .rule { padding-left: 12px; border-left: 6px solid #cf8a1f; }
+.foes { display: flex; flex-wrap: wrap; align-items: end; gap: 5px; padding: 7px 8px 5px; background: #e2d0a4; }
+.foes .icon { max-width: 48px; max-height: 44px; object-fit: contain; }
+.foes .chief { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 3px; padding-top: 6px; border-top: 3px solid #cbb283; color: #8f2230; }
+.foes .chief .icon { max-width: 60px; max-height: 58px; }
+.foes .chief b { font: 400 34px/30px 'Jacquard 24', serif; }
+.campaign .detail dl { gap: 12px; }
+.goods { display: flex; align-items: center; gap: 6px; font-size: 21px; line-height: 25px; }
+.goods b { font-weight: 400; font-size: 25px; }
+.goods .icon { height: 20px; width: auto; }
+.army { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: #2b4f9e; color: #e6f0ff; font-size: 21px; }
+.army b { display: block; font-size: 24px; font-weight: 400; color: var(--gold); }
+.civs { display: grid; gap: 7px; font-size: 20px; line-height: 21px; }
+.civs p b { font-weight: 400; color: #8f2230; }
+.civs > div { display: flex; gap: 5px; }
+.civs button { flex: 1; height: 52px; display: grid; place-items: center; background: #d9c28f; box-shadow: inset 0 -3px #b8975c; }
+.civs button.on { background: var(--gold); box-shadow: 0 0 0 3px var(--ink); }
+.civs .icon { max-width: 38px; max-height: 40px; object-fit: contain; }
+.info.gate ul { list-style: none; padding: 0; display: grid; gap: 7px; }
+.info.gate li { display: flex; align-items: center; gap: 12px; height: 32px; color: #7c5a3a; }
+.info.gate li .icon { width: 26px; height: 28px; object-fit: contain; }
+.info.gate li.done { color: #2f7a3b; }
+.info.gate .cost { color: #8f5317; font-size: 28px; }
+.campaign .detail > .btn:not(.primary) { color: var(--bone); }
+.campaign .detail > .btn { width: 100%; white-space: normal; line-height: 26px; }
+
+#screen.era { background: radial-gradient(70% 80% at 50% 30%, #33407a, #161c3c 60%, #0b0f22); place-items: center; overflow-x: hidden; }
+.newera { position: relative; display: grid; justify-items: center; gap: 22px; padding: 24px; text-align: center; width: min(1120px, 100%); }
+.rays { position: absolute; z-index: 0; left: 50%; top: 230px; width: 1500px; height: 1500px; translate: -50% -50%; pointer-events: none; background: repeating-conic-gradient(rgb(255 216 77 / .13) 0 9deg, transparent 9deg 20deg); mask: radial-gradient(#000 12%, transparent 66%); animation: spin 60s linear infinite; }
+@keyframes spin { to { rotate: 1turn; } }
+.newera > :not(.rays) { position: relative; }
+.newera h2 { font-size: clamp(90px, 13vw, 170px); line-height: .8; color: var(--gold); text-shadow: 0 6px 0 #b06f1b, 0 12px 0 #0b0f22; animation: stamp .4s backwards; }
+.newera .lead { font-size: 29px; line-height: 31px; text-wrap: balance; }
+.prize { display: flex; align-items: center; gap: 16px; color: var(--gold); font-size: 26px; line-height: 27px; text-align: left; }
+.prize b { font-size: 92px; line-height: 70px; font-weight: 400; }
+.prize span { max-width: 11em; }
+.prize .icon { animation: hop .9s infinite; }
+.deal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; text-align: left; }
+.deal section { border: 9px solid transparent; border-image: var(--f-royal) 9 fill / 9px; padding: 6px 8px 10px; font-size: 22px; line-height: 23px; }
+.deal .keep { border-image-source: var(--f-crown); }
+.deal h3 { font-size: 27px; font-weight: 400; line-height: 30px; margin-bottom: 8px; }
+.lose h3 { color: #ff9d8a; } .keep h3 { color: var(--gold); } .hard h3 { color: var(--blue); }
+.deal ul { list-style: none; padding: 0; display: grid; gap: 9px; }
+.deal li { display: grid; grid-template-columns: 38px 1fr; gap: 10px; align-items: center; }
+.deal li .icon { justify-self: center; max-width: 36px; max-height: 34px; object-fit: contain; }
+
+@media (max-width: 1260px) { .campaign { grid-template-columns: minmax(0, 1fr) 320px; } }
+.touch {
+  .campaign { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(290px, 40vw, 380px); }
+  .campaign > header { gap: 8px; padding: 3px 6px; }
+  .campaign h2 { font-size: clamp(28px, 4.4vw, 44px); white-space: nowrap; }
+  .campaign .age { font-size: 17px; line-height: 20px; padding: 0 6px 2px; white-space: nowrap; }
+  .campaign nav { gap: 4px; }
+  #screen .campaign nav .btn { font-size: 19px; padding: 0 2px; }
+  .cost.crowns .icon { height: 18px; }
+  .realm { min-width: 48px; min-height: 48px; gap: 3px; }
+  .realm:hover .scene { scale: none; }
+  .realm > b { font-size: 17px; line-height: 16px; padding: 0 5px 2px; }
+  .realm .won { right: -12px; top: -22px; }
+  .realm.gate .scene { padding: 5px; }
+  .realm.chosen .scene { scale: 1.08; }
+  .host { padding: 0 3px 2px 2px; border-width: 4px; border-image-width: 4px; }
+  .host > .icon { height: 24px; width: auto; }
+  .host b { font-size: 20px; line-height: 18px; margin-left: 4px; }
+  .campaign .detail { padding: 2px 4px; gap: 6px; overflow: hidden; }
+  .info { gap: 7px; }
+  .tag { font-size: 16px; line-height: 16px; }
+  .info .rule { padding-left: 7px; border-width: 4px; }
+  .foes { padding: 3px 5px; gap: 4px; align-items: center; }
+  .foes .icon { max-width: 32px; max-height: 30px; }
+  .foes .chief { width: auto; margin: 0 0 0 auto; padding: 0; border: 0; gap: 5px; }
+  .foes .chief .icon { max-width: 38px; max-height: 38px; }
+  .foes .chief b { font-size: 24px; line-height: 20px; }
+  .campaign .detail dl { gap: 5px; }
+  .goods { font-size: 17px; line-height: 19px; gap: 4px; }
+  .goods b { font-size: 20px; }
+  .goods .icon { height: 15px; }
+  .army { font-size: 17px; line-height: 17px; padding: 4px 8px; }
+  .army b { font-size: 19px; line-height: 19px; }
+  .civs { font-size: 17px; line-height: 17px; gap: 4px; }
+  .civs button { height: 48px; }
+  .info.gate ul { grid-template-columns: 1fr 1fr; gap: 3px; }
+  .info.gate li { gap: 6px; height: 24px; font-size: 17px; }
+  .info.gate li:last-child { grid-column: 1 / -1; }
+  .info.gate li .icon { height: 22px; width: 20px; }
+  .info.gate .cost { font-size: 22px; }
+  .campaign .detail > .btn { line-height: 20px; min-height: 52px; font-size: 22px; }
+
+  .newera { gap: 10px; padding: 10px; }
+  .newera h2 { font-size: clamp(60px, 17vw, 100px); }
+  .newera .lead { font-size: 21px; line-height: 21px; }
+  .prize { gap: 10px; font-size: 19px; line-height: 19px; }
+  .prize b { font-size: 60px; line-height: 48px; }
+  .prize .icon { height: 52px; width: auto; }
+  .deal { gap: 5px; }
+  .deal section { font-size: 18px; line-height: 18px; padding: 0 3px 3px; }
+  .deal h3 { font-size: 21px; line-height: 22px; margin-bottom: 4px; }
+  .deal ul { gap: 5px; }
+  .deal li { grid-template-columns: 28px 1fr; gap: 6px; }
+  .deal li .icon { max-width: 26px; max-height: 26px; }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .newera { gap: 6px; padding: 5px 10px; }
+    .newera h2 { font-size: 52px; }
+    .newera .lead { font-size: 19px; }
+    .prize b { font-size: 42px; line-height: 34px; }
+    .prize .icon { height: 34px; }
+    .prize span { max-width: none; }
+    .deal section { font-size: 16px; line-height: 16px; }
+    .campaign .foes .icon { max-height: 26px; max-width: 27px; }
+    .foes .chief b { font-size: 21px; }
+    /* There is no room beside the names, and the panel already tells it. */
+    .host { display: none; }
+  }
+  @media (orientation: portrait) {
+    .campaign { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+    .campaign > header { flex-wrap: wrap; padding: 4px 6px; gap: 4px 8px; }
+    .campaign h2 { font-size: 38px; flex: 1; }
+    .campaign nav { width: 100%; margin: 0; }
+    .campaign nav .btn { flex: 1 1 auto; }
+    .ground { height: max(100%, 780px); }
+    .campaign .detail { max-height: min(46dvh, 400px); }
+    .campaign .detail h3 { font-size: 26px; line-height: 23px; }
+    .campaign .detail dl { grid-template-columns: 1fr 1.9fr; }
+    .deal { grid-template-columns: 1fr; }
+  }
+}

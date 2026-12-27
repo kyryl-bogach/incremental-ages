@@ -1,13 +1,13 @@
 import { t } from '../language.ts';
 import { perSecond, seconds } from '../clock.ts';
-import { AGES, FORGE, MAP, RALLY, RESOURCES, RESOURCE_NAME, SITES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
+import { AGES, BOSS_CALLS, BOSS_NAME, CARAVAN, ENEMY, FORGE, KING, MAP, RALLY, RESOURCES, RESOURCE_NAME, STAGES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, WONDER, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
-import { landscapeMap, type View } from '../render/view.ts';
-import { icon, type SpriteName } from '../render/sprites.ts';
-import { $, decimal, format, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
+import { mapOf, type View } from '../render/view.ts';
+import { icon } from '../render/sprites.ts';
+import { fit, RESOURCE_ICON } from './art.ts';
+import { $, capital, decimal, format, rate, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
 import { canFill } from './fullscreen.ts';
-
-export const RESOURCE_ICON: Record<Resource, SpriteName> = { food: 'food', wood: 'wood', gold: 'coin' };
+import { AGE_STEPS, nextPart, paid, pathOf, stepsDone } from './path.ts';
 
 /** The key is the physical position, so shortcuts work with any keyboard layout. */
 export interface Action {
@@ -26,8 +26,8 @@ export interface Action {
   run: (g: Game) => boolean;
 }
 
-const SIGN_AT = landscapeMap.signs;
-const SHORT_SITES = [t('Huerto', 'Field'), t('Arboleda', 'Grove'), t('Filón', 'Seam'), t('Pradera', 'Meadow'), t('Bosque', 'Forest'), t('Veta', 'Lode')];
+/** The noun of the name. Spanish puts it first, and English puts it last. */
+const shortName = (name: string): string => t(name.split(' ')[0], name.split(' of ')[0].split(' ').at(-1)!);
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
@@ -40,16 +40,16 @@ const TROOP_TIP: Record<TroopKind, string> = {
 const troop = (kind: TroopKind, code: string, key: string): Action => {
   const def = TROOPS[kind];
   return {
-    id: kind, code, key, art: (g) => icon(`${kind}-${Math.max(def.age, g.age)}-0`, kind === 'rider' ? 2 : 3), name: () => def.name,
-    locked: (g) => !g.unlocked(kind), note: (g) => (g.unlocked(kind) ? t(`Tienes ${g.count(kind)}`, `You have ${g.count(kind)}`) : AGES[def.age - 1].name),
-    tip: (g) => `<b>${def.ranks[Math.max(def.age, g.age)]}</b>${TROOP_TIP[kind]} ${g.unlocked(kind) ? t(`Cada edad da a todas las tropas un ${percent(TROOP_AGE - 1)} más de vida y daño.`, `Each age gives all troops ${percent(TROOP_AGE - 1)} more health and damage.`) : t(`Se desbloquea en la ${AGES[def.age - 1].name}.`, `Unlocks in the ${AGES[def.age - 1].name}.`)}`,
+    id: kind, code, key, art: (g) => icon(`${kind}-${Math.max(g.ageOf(kind), g.age)}-0`, kind === 'rider' ? 2 : 3), name: () => def.name,
+    locked: (g) => !g.unlocked(kind), note: (g) => (g.unlocked(kind) ? t(`Tienes ${g.count(kind)}`, `You have ${g.count(kind)}`) : AGES[g.ageOf(kind) - 1].name),
+    tip: (g) => `<b>${def.ranks[Math.max(g.ageOf(kind), g.age)]}</b>${TROOP_TIP[kind]} ${g.unlocked(kind) ? t(`Cada edad da a todas las tropas un ${percent(TROOP_AGE - 1)} más de vida y daño.`, `Each age gives all troops ${percent(TROOP_AGE - 1)} more health and damage.`) : t(`Se desbloquea en la ${AGES[g.ageOf(kind) - 1].name}.`, `Unlocks in the ${AGES[g.ageOf(kind) - 1].name}.`)}`,
     cost: (g) => g.troopCost(kind), run: (g) => g.trainTroop(kind),
   };
 };
 
 export const ACTIONS: Action[] = [
   { id: 'villager', code: 'KeyQ', key: 'Q', art: () => icon('villager-wood-0', 3), name: () => t('Aldeano', 'Villager'), note: (g) => t(`Tienes ${g.villagers.length}`, `You have ${g.villagers.length}`),
-    tip: (g) => t(`<b>Aldeano</b>Recolecta. Va directo a ${SITES[g.gatherSite].name}, el yacimiento con la etiqueta azul. Cada uno cuesta un poco más que el anterior.`, `<b>Villager</b>Gathers resources at ${SITES[g.gatherSite].name}, the site marked in blue. Each new villager costs a little more.`), cost: (g) => g.villagerCost, run: (g) => g.trainVillager() },
+    tip: (g) => t(`<b>Aldeano</b>Recolecta. Va directo a ${g.map[g.gatherSite].name}, el yacimiento con la etiqueta azul. Cada uno cuesta un poco más que el anterior.`, `<b>Villager</b>Gathers resources at ${g.map[g.gatherSite].name}, the site marked in blue. Each new villager costs a little more.`), cost: (g) => g.villagerCost, run: (g) => g.trainVillager() },
   troop('soldier', 'KeyW', 'W'),
   troop('archer', 'KeyE', 'E'),
   troop('rider', 'KeyR', 'R'),
@@ -57,27 +57,59 @@ export const ACTIONS: Action[] = [
     tip: (g) => t(`<b>Herramientas, nivel ${g.tools}</b>Todos los aldeanos traen un ${percent(TOOLS.bonus)} más en cada viaje.`, `<b>Tools, level ${g.tools}</b>Villagers carry ${percent(TOOLS.bonus)} more per trip.`), cost: (g) => g.toolsCost, run: (g) => g.buyTools() },
   { id: 'forge', code: 'KeyS', key: 'S', small: true, art: () => icon('sword', 2), name: () => t('Forja', 'Forge'), note: (g) => `+${percent(FORGE.bonus * g.forge)}`,
     tip: (g) => t(`<b>Forja, nivel ${g.forge}</b>Un ${percent(FORGE.bonus)} más de daño para tropas, torres y castillo.`, `<b>Forge, level ${g.forge}</b>Troops, towers and the castle deal ${percent(FORGE.bonus)} more damage.`), cost: (g) => g.forgeCost, run: (g) => g.buyForge() },
-  { id: 'age', code: 'KeyF', key: 'F', art: (g) => icon(`town-${Math.min(3, g.age + 1)}`, 1), name: (g) => {
-      const name = AGES[g.age]?.name ?? AGES.at(-1)!.name;
+  { id: 'age', code: 'KeyF', key: 'F',
+    art: (g) => (inWonder(g) ? fit(g.wonder.stage < STAGES.length ? STAGES[g.wonder.stage].icon : 'wonder', 64) : icon(`town-${g.age + 1}`, 1)),
+    name: (g) => {
+      if (inWonder(g)) return STAGES[g.wonder.stage]?.name ?? t('Maravilla', 'Wonder');
+      const { name } = AGES[g.age];
       return touch ? name.replace(/^(Edad de los |Edad )| Age$/, '') : name;
-    }, note: (g) => (AGES[g.age] ? '' : t('En la cima', 'Max age')),
-    tip: (g) => {
-      const age = AGES[g.age];
-      if (!age) return t('<b>Edad Imperial</b>No hay más edades.', '<b>Imperial Age</b>You have reached the last age.');
-      const unit = Object.values(TROOPS).find((unit) => unit.age === g.age + 1);
-      return t(
-        `<b>${age.name}</b>Eliges un monumento y ganas un estandarte más. Tus tropas mejoran${unit ? ` y llega el ${unit.name.toLowerCase()}` : ''}. El castillo se repara y cada yacimiento admite 2 aldeanos más.`,
-        `<b>${age.name}</b>Choose a landmark and gain a banner. Your troops grow stronger.${unit ? ` You unlock the ${unit.name}.` : ''} Your castle heals and each site can hold 2 more villagers.`,
-      );
-    }, cost: (g) => g.ageCost, run: (g) => g.ageUp() },
+    },
+    note: (g) => {
+      const { stage, left } = g.wonder;
+      if (!inWonder(g)) return '';
+      return left > 0 ? t(`En obras: ${percent(nextPart(g))}`, `Building: ${percent(nextPart(g))}`)
+        : stage < STAGES.length ? t(`Maravilla ${stage + 1}/${STAGES.length}`, `Wonder ${stage + 1}/${STAGES.length}`) : t('En pie', 'Complete');
+    },
+    tip: (g) => (inWonder(g) ? wonderTip(g) : ageTip(g)),
+    cost: (g) => g.ageCost ?? g.wonderCost, run: (g) => (inWonder(g) ? g.buildWonder() : g.ageUp()) },
 ];
 
-export const costHtml = (cost: Cost, g?: Game): string =>
-  RESOURCES.filter((r) => cost[r]).map((r) => `<span class="cost${g && g.stock[r] < cost[r]! ? ' short' : ''}">${icon(RESOURCE_ICON[r], 2)}${format(cost[r]!)}</span>`).join('');
+/** After the last age the same card builds the Wonder. */
+const inWonder = (g: Game): boolean => g.age >= WONDER.age;
 
-/** How much of the price the player already has, from 0 to 1. */
-const paid = (g: Game, cost: Cost | null): number =>
-  cost ? Math.min(1, ...RESOURCES.filter((r) => cost[r]).map((r) => g.stock[r] / cost[r]!)) : 0;
+function ageTip(g: Game): string {
+  const age = AGES[g.age], unit = (Object.keys(TROOPS) as TroopKind[]).find((kind) => g.ageOf(kind) === g.age + 1);
+  return t(
+    `<b>${age.name}</b>Eliges un monumento y ganas un estandarte más. Tus tropas mejoran${unit ? ` y llega el ${TROOPS[unit].name.toLowerCase()}` : ''}. El castillo se repara y cada yacimiento admite 2 aldeanos más.`,
+    `<b>${age.name}</b>Choose a landmark and gain a banner. Your troops grow stronger.${unit ? ` You unlock the ${TROOPS[unit].name}.` : ''} Your castle heals and each site can hold 2 more villagers.`,
+  );
+}
+
+function wonderTip(g: Game): string {
+  const { stage, left } = g.wonder, next = STAGES[stage], { wonder } = g.place;
+  if (!next) return t(`<b>${wonder}</b>La Maravilla está en pie. Vence a tu rival y la tierra es tuya.`, `<b>${wonder}</b>The Wonder stands. Defeat your rival and the land is yours.`);
+  const cost = left > 0 ? '' : `<br><span class="costs">${costHtml(g.wonderCost!, g)}</span>`;
+  const answer = stage === STAGES.length - 1 ? '' : left > 0 ? t(' La horda ya responde a las obras.', ' The horde already answers to the works.')
+    : t(' La horda verá las obras y mandará un asalto extra.', ' The horde will see the works and send an extra raid.');
+  return `<b>${wonder}</b>${t(`Fase ${stage + 1} de ${STAGES.length}: ${next.name}.`, `Stage ${stage + 1} of ${STAGES.length}: ${next.name}.`)} ${next.desc}${answer}${cost}`;
+}
+
+export const costHtml = (cost: Cost, g?: Game, whole?: number): string =>
+  RESOURCES.filter((r) => cost[r]).map((r) => `<span class="cost${g && g.stock[r] < cost[r]! ? ' short' : ''}">${icon(RESOURCE_ICON[r], 2)}${format(cost[r]!, whole)}</span>`).join('');
+
+/** The cost on a small card. Three prices do not fit there, so it shows the two that the player needs most. */
+function shortCost(cost: Cost, g: Game): string {
+  const need = RESOURCES.filter((r) => cost[r]).sort((a, b) => g.stock[a] / cost[a]! - g.stock[b] / cost[b]!).slice(0, 2);
+  const shown = RESOURCES.filter((r) => need.includes(r));
+  return costHtml(Object.fromEntries(shown.map((r) => [r, cost[r]])), g, 1000);
+}
+
+/** The helpers of the trees. The player can stop each one. */
+const HELPERS = [
+  { id: 'autoTrain', art: 'villager', name: t('Capataz', 'Foreman'), tip: t('Crea aldeanos solo en cuanto hay comida.', 'Trains villagers as soon as you have enough food.') },
+  { id: 'autoForge', art: 'tools', name: t('Senescal', 'Steward'), tip: t('Compra útiles y forja solo cuando cuestan poco para ti.', 'Buys tools and forge levels when they are cheap for you.') },
+  { id: 'autoArmy', art: 'soldier', name: t('Mariscal', 'Marshal'), tip: t('Entrena tropas solo cuando te sobran recursos.', 'Trains troops when you have resources to spare.') },
+] as const;
 
 export interface HudHandlers {
   act: (run: (g: Game) => boolean) => void;
@@ -95,16 +127,21 @@ export interface HudHandlers {
 
 export class Hud {
   private readonly actions: HTMLButtonElement[];
-  private readonly signs: HTMLElement[];
-  private readonly markers: HTMLElement[] = [];
+  private signs: HTMLElement[] = [];
+  private signAt: { x: number; y: number }[] = [];
+  private markers: HTMLElement[] = [];
   private readonly selectors: HTMLElement[] = [];
   private readonly entries: HTMLElement[];
   private readonly seen: Record<Resource, number> = { food: 0, wood: 0, gold: 0 };
   private wave?: Game['next'];
+  private wasFinal = false;
   private placement = '';
   private wasReady: boolean[] = [];
 
+  private readonly on: HudHandlers;
+
   constructor(on: HudHandlers) {
+    this.on = on;
     const g = on.game;
     $('#stock').innerHTML = RESOURCES.map((r) => `<div class="res" data-res="${r}">${icon(RESOURCE_ICON[r], 3)}<b></b><small></small></div>`).join('');
     for (const r of RESOURCES) {
@@ -114,26 +151,39 @@ export class Hud {
         gold: t('Para soldados, mejoras y edades.', 'Train soldiers, buy upgrades or advance an age.'),
       }[r];
       setTip($(`[data-res=${r}]`), () => {
-        const rate = decimal(perSecond(g().income[r]));
-        return `<b>${RESOURCE_NAME[r]}</b>${use} ${t(`Entra una media de ${rate} por segundo.`, `You earn ${rate} per second on average.`)}`;
+        const now = rate(perSecond(g().income[r])), { tribute, tributeRate } = g().mods, goods = format(tribute[r] * tributeRate);
+        return `<b>${RESOURCE_NAME[r]}</b>${use} ${t(`Entra una media de ${now} por segundo.`, `You earn ${now} per second on average.`)}`
+          + (tribute[r] > 0 ? t(` Las caravanas de tus tierras traen ${goods} cada ${decimal(seconds(CARAVAN.every))} s.`, ` The caravans of your lands bring ${goods} every ${decimal(seconds(CARAVAN.every))} s.`) : '');
       });
     }
     $('#raid').innerHTML = `
-      <div class="track">${Array.from({ length: 15 }, () => '<i></i>').join('')}</div>
+      <div id="path"></div>
+      <div id="boss" hidden></div>
       <div class="raid-main"><b id="eta"></b><div><strong id="wave-title"></strong><span id="wave-who"></span></div>
       <button id="call" class="btn"><span>${t('Adelantar', 'Call early')}</span><span class="cost" id="call-gold"></span><kbd>V</kbd></button></div>`;
     setTip($('#call'), () => t('<b>Adelantar el asalto</b>Viene ya mismo, y el tiempo que ahorras se te paga en oro. No puedes si ya hay dos asaltos en el mapa.', '<b>Call early</b>Start the raid now. Earn gold for the time you save. You cannot call with two raids on the map.'));
     $('#corner').innerHTML = `
       <div class="legacy">${icon('legacy', 3)}<b id="run-legacy"></b></div>
-      <button id="auto" class="btn" hidden></button>
       <button id="speed" class="btn"></button>
       <button id="music" class="btn square" aria-label="${t('Música', 'Music')}"></button>
       <button id="mute" class="btn square" aria-label="${t('Sonido', 'Sound')}"></button>
       <button id="pause" class="btn square" aria-label="${t('Pausa', 'Pause')}">${icon('pause', 2)}</button>`;
-    setTip($('.legacy'), () => t('<b>Legado de esta partida</b>Lo cobras al caer. Cada asalto superado da más que el anterior.', '<b>Legacy this run</b>Collect it when your village falls. Each raid you clear earns more than the last.'));
-    setTip($('#auto'), () => t('<b>Capataz</b>Crea aldeanos solo en cuanto hay comida.', '<b>Foreman</b>Trains villagers as soon as you have enough food.'));
+    setTip($('#path'), () => (inWonder(g())
+      ? t(`<b>Camino a la conquista</b>Termina las ${STAGES.length} fases de la Maravilla. Entonces llega ${BOSS_NAME[g().place.boss]}. Si cae, la tierra es tuya.`, `<b>Path to the conquest</b>Finish the ${STAGES.length} stages of the Wonder. ${BOSS_NAME[g().place.boss]} comes then. Win that battle and the land is yours.`)
+      : t(`<b>Camino a la conquista</b>Llega a la ${AGES.at(-1)!.name}. Allí puedes levantar la Maravilla.`, `<b>Path to the conquest</b>Reach the ${AGES.at(-1)!.name}. You can raise the Wonder there.`)));
+    setTip($('.legacy'), () => t('<b>Legado de esta partida</b>Lo cobras al acabar. Cada asalto superado da más que el anterior, y conquistar la tierra da mucho más.', '<b>Legacy this run</b>Collect it when the run ends. Each raid you clear earns more than the last, and a conquest earns much more.'));
+    $('#status').innerHTML = `<div id="helpers">${HELPERS.map((h) => `<button class="btn" data-helper="${h.id}" aria-label="${h.name}" hidden>${fit(h.art, 26)}<span>${h.name}</span></button>`).join('')}</div>
+      <div class="chip king" hidden>${fit('king', 40)}<div><b></b><div class="bar"><i></i></div></div></div>
+      <div class="chip storm" hidden>${icon('storm', 2)}<b></b></div>`;
+    for (const h of HELPERS) {
+      const b = $(`[data-helper=${h.id}]`);
+      b.addEventListener('click', () => on.act((it) => { it[h.id] = !it[h.id]; return true; }));
+      setTip(b, () => `<b>${h.name}</b>${h.tip} ${g()[h.id] ? t('Ahora trabaja.', 'It works now.') : t('Ahora está parado.', 'It is off now.')}`);
+    }
+    setTip($('.king'), () => t(`<b>El Rey</b>Va al lugar de tu última Arenga y golpea a todos los de alrededor. Si cae, vuelve en ${decimal(seconds(KING.away))} s.`, `<b>The King</b>He goes to the place of your last Rally and hits everyone around him. If he falls, he returns in ${decimal(seconds(KING.away))} s.`));
+    setTip($('.storm'), () => t('<b>Ventisca</b>Todos andan más despacio y el trabajo rinde la mitad.', '<b>Blizzard</b>Everybody walks slower and the work yields half.'));
     setTip($('#pause'), () => touch ? t('<b>Pausa</b>Ajustes y ayuda.', '<b>Pause</b>Settings and help.') : t('<b>Pausa</b><kbd>Esc</kbd>', '<b>Pause</b><kbd>Esc</kbd>'));
-    setTip($('#speed'), () => t('<b>Velocidad</b>Alterna entre 1× y 1,5×. La cuenta atrás se ajusta a la velocidad. Los rendimientos y las duraciones se indican a 1×.', '<b>Speed</b>Switch between 1× and 1.5×. The countdown adjusts to your speed. Yields and durations assume 1×.'));
+    setTip($('#speed'), () => t('<b>Velocidad</b>La primera conquista abre 2×, y la primera Nueva Era, 3×. Los rendimientos y las duraciones se indican a 1×.', '<b>Speed</b>The first conquest opens 2×, and the first New Era opens 3×. Yields and durations assume 1×.'));
     setTip($('#music'), () => touch ? t('<b>Música</b>Activa o desactiva la música.', '<b>Music</b>Turn music on or off.') : t('<b>Música</b><kbd>N</kbd>', '<b>Music</b><kbd>N</kbd>'));
     setTip($('#mute'), () => touch ? t('<b>Sonido</b>Activa o desactiva el sonido.', '<b>Sound</b>Turn sound on or off.') : t('<b>Sonido</b><kbd>M</kbd>', '<b>Sound</b><kbd>M</kbd>'));
 
@@ -162,53 +212,13 @@ export class Hud {
     });
     setTip($('#freeze'), () => t('<b>Parar el tiempo</b>Todo se detiene, y puedes seguir dando órdenes.', '<b>Freeze time</b>Stop the clock while you give orders.'));
 
-    $('#map-ui').innerHTML = `<div class="ring-label" style="left:${TC.x}px;top:${TC.y - TC.range + 22}px">${t('Zona protegida por el castillo', 'Protected by the castle')}</div>`
+    $('#map-ui').innerHTML = `<div class="ring-label" style="left:${TC.x}px;top:${TC.y - TC.range - 14}px">${t('Zona protegida por el castillo', 'Protected by the castle')}</div>`
       + `<button class="btn idle" style="left:${TC.x}px;top:${TC.y + 62}px" hidden></button>`
-      + SITES.map((s, i) => `
-      <div class="sign ${s.rich ? 'far' : 'near'}" data-site="${i}" data-new="${t('Nuevos aquí', 'New villagers')}" style="left:${SIGN_AT[i].x}px;top:${SIGN_AT[i].y}px">
-        <div class="head">${icon(RESOURCE_ICON[s.resource], 2)}<div><b>${s.name}</b><small class="sum"></small><small class="state"></small></div>
-          <span class="can"><span class="can-camp">${icon('camp', 1)}</span><span class="can-tower">${icon('tower-2', 1)}</span></span></div>
-        <div class="crew"><button data-do="recall" aria-label="${t(`Quitar un aldeano de ${s.name}`, `Recall a villager from ${s.name}`)}">−</button><span><b></b><small></small></span><button data-do="send" aria-label="${t(`Enviar un aldeano a ${s.name}`, `Send a villager to ${s.name}`)}">+<kbd>${i + 1}</kbd></button></div>
-        <div class="build"><button data-do="camp">${icon('camp', 1)}<b></b><span></span></button><button data-do="tower">${icon('tower-2', 1)}<b></b><span></span></button></div>
-      </div>`).join('')
-      + Array.from({ length: 3 }, () => '<div class="entry" hidden></div>').join('');
-    this.signs = [...document.querySelectorAll<HTMLElement>('.sign')];
+      + Array.from({ length: 3 }, () => '<div class="entry" hidden></div>').join('') + '<div id="signs"></div>';
     this.entries = [...document.querySelectorAll<HTMLElement>('.entry')];
-    this.signs.forEach((p, i) => {
-      const s = SITES[i];
-      const bind = (name: string, run: (g: Game) => boolean, tip?: () => string) => {
-        const b = $(`[data-do=${name}]`, p);
-        b.addEventListener('click', () => on.act(run));
-        if (tip) setTip(b, tip);
-        if (!touch && (name === 'camp' || name === 'tower')) {
-          b.addEventListener('pointerenter', () => on.ghost(i, name));
-          b.addEventListener('pointerleave', () => on.ghost(i, null));
-        }
-      };
-      setTip($('.head', p), () => (s.rich
-        ? t(`<b>${s.name}</b>Yacimiento rico, pero lejos. Sin campamento, el viaje se come la ventaja. Con él rinde más del doble que uno cercano. Atrae el doble de asaltos y el castillo no llega a cubrirlo.`, `<b>${s.name}</b>A rich but distant site. Build a camp to cut travel time and more than double the yield of a nearby site. It attracts twice as many raids and lies beyond castle range.`)
-        : t(`<b>${s.name}</b>Yacimiento modesto. El castillo dispara a quien se acerque.`, `<b>${s.name}</b>A modest site. The castle fires at nearby enemies.`)));
-      bind('recall', (it) => it.recall(i));
-      bind('send', (it) => it.send(i));
-      bind('camp', (it) => it.buildCamp(i), () => {
-        if (g().sites[i].camp) return t('<b>Campamento construido</b>Se repara solo si nadie lo ataca.', '<b>Camp built</b>Repairs itself when safe.');
-        const before = decimal(perSecond(g().yieldOf(i, false))), after = decimal(perSecond(g().yieldOf(i, true)));
-        return t(
-          `<b>Campamento</b>Los aldeanos entregan aquí, sin volver al castillo. Cada uno pasa de ${before} a ${after} por segundo. Los enemigos vendrán a destruirlo.`,
-          `<b>Camp</b>Villagers deliver here instead of returning to the castle. Each villager brings in ${after} per second instead of ${before}. Enemies will try to destroy the camp.`,
-        );
-      });
-      bind('tower', (it) => it.buildTower(i), () => {
-        const level = g().sites[i].tower?.level ?? 0;
-        if (level >= 3) return t('<b>Torre al máximo</b>', '<b>Tower at max level</b>');
-        const title = level ? t(`Mejorar torre a nivel ${level + 1}`, `Upgrade tower to level ${level + 1}`) : t('Torre', 'Tower');
-        return `<b>${title}</b>${t('Dispara a los saqueadores que se acerquen. Contra los arietes apenas sirve: para eso están los soldados.', 'Shoots nearby raiders. Use soldiers against rams instead.')}`;
-      });
-    });
     if (touch) this.setupTouch(on);
     $('.idle').addEventListener('click', () => on.act((it) => { let any = false; while (it.idle > 0 && it.send(it.gatherSite)) any = true; return any; }));
     $('#call').addEventListener('click', () => on.act((it) => it.callWave()));
-    $('#auto').addEventListener('click', () => on.act((it) => { it.autoTrain = !it.autoTrain; return true; }));
     $('#bell').addEventListener('click', () => on.act((it) => { it.toggleBell(); return true; }));
     $('#rally').addEventListener('click', on.rally);
     $('#speed').addEventListener('click', on.speed);
@@ -221,13 +231,15 @@ export class Hud {
   private setupTouch(on: HudHandlers): void {
     const settings = document.createElement('div');
     settings.id = 'settings';
-    settings.append($('.legacy'), $('#auto'), $('#speed'), $('#music'), $('#mute'));
+    settings.append($('.legacy'), $('#speed'), $('#music'), $('#mute'));
     $('#corner').append(settings);
+    $('#field').append($('#status'));
     if (canFill) {
       settings.insertAdjacentHTML('beforeend', `<button id="full" class="btn square" aria-label="${t('Pantalla completa', 'Full screen')}">${icon('full', 2)}</button>`);
       $('#full').addEventListener('click', on.full);
       setTip($('#full'), () => t('<b>Pantalla completa</b>Oculta las barras del móvil.', '<b>Full screen</b>Hides the bars of the phone.'));
     }
+    settings.append($('#helpers'));
     $('#stock').insertAdjacentHTML('beforeend', `<div id="health" class="panel">${icon('town-0', 1)}<span></span></div>`);
     const orders = $('.orders');
     $('.idle').removeAttribute('style');
@@ -244,21 +256,74 @@ export class Hud {
     const dock = $('#dock');
     dock.insertAdjacentHTML('beforeend', `<button id="back" class="btn">‹ ${t('Volver', 'Back')}</button>`);
     $('#back').addEventListener('click', () => this.selectSite(-1));
-    this.signs.forEach((sign, i) => {
+  }
+
+  /** Builds the signs of the land. Call it when a run opens. */
+  setLand(g: Game): void {
+    const { on } = this;
+    this.signAt = mapOf(g.land, false).signs;
+    this.wave = undefined;
+    this.placement = '';
+    for (const el of [...this.signs, ...this.markers]) el.remove();
+    $('#signs').innerHTML = g.map.map((s, i) => `
+      <div class="sign ${s.rich ? 'far' : 'near'}" data-site="${i}" data-new="${t('Nuevos aquí', 'New villagers')}" style="left:${this.signAt[i].x}px;top:${this.signAt[i].y}px">
+        <div class="head">${icon(RESOURCE_ICON[s.resource], 2)}<div><b>${s.name}</b><small class="sum"></small><small class="state"></small></div>
+          <span class="can"><span class="can-camp">${icon('camp', 1)}</span><span class="can-tower">${icon('tower-2', 1)}</span></span></div>
+        <div class="crew"><button data-do="recall" aria-label="${t(`Quitar un aldeano de ${s.name}`, `Recall a villager from ${s.name}`)}">−</button><span><b></b><small></small></span><button data-do="send" aria-label="${t(`Enviar un aldeano a ${s.name}`, `Send a villager to ${s.name}`)}">+<kbd>${i + 1}</kbd></button></div>
+        <div class="build"><button data-do="camp">${icon('camp', 1)}<b></b><span></span></button><button data-do="tower">${icon('tower-2', 1)}<b></b><span></span></button></div>
+      </div>`).join('');
+    this.signs = [...document.querySelectorAll<HTMLElement>('.sign')];
+    this.signs.forEach((p, i) => {
+      const s = g.map[i];
+      const bind = (name: string, run: (g: Game) => boolean, tip?: () => string) => {
+        const b = $(`[data-do=${name}]`, p);
+        b.addEventListener('click', () => on.act(run));
+        if (tip) setTip(b, tip);
+        if (!touch && (name === 'camp' || name === 'tower')) {
+          b.addEventListener('pointerenter', () => on.ghost(i, name));
+          b.addEventListener('pointerleave', () => on.ghost(i, null));
+        }
+      };
+      setTip($('.head', p), () => (s.rich
+        ? t(`<b>${s.name}</b>Yacimiento rico, pero lejos. Sin campamento, el viaje se come la ventaja. Con él rinde más del doble que uno cercano. Atrae el doble de asaltos y el castillo no llega a cubrirlo.`, `<b>${s.name}</b>A rich but distant site. Build a camp to cut travel time and more than double the yield of a nearby site. It attracts twice as many raids and lies beyond castle range.`)
+        : t(`<b>${s.name}</b>Yacimiento modesto. El castillo dispara a quien se acerque.`, `<b>${s.name}</b>A modest site. The castle fires at nearby enemies.`)));
+      bind('recall', (it) => it.recall(i));
+      bind('send', (it) => it.send(i));
+      bind('camp', (it) => it.buildCamp(i), () => {
+        if (on.game().sites[i].camp) return t('<b>Campamento construido</b>Se repara solo si nadie lo ataca.', '<b>Camp built</b>Repairs itself when safe.');
+        const before = rate(perSecond(on.game().yieldOf(i, false))), after = rate(perSecond(on.game().yieldOf(i, true)));
+        return t(
+          `<b>Campamento</b>Los aldeanos entregan aquí, sin volver al castillo. Cada uno pasa de ${before} a ${after} por segundo. Los enemigos vendrán a destruirlo.`,
+          `<b>Camp</b>Villagers deliver here instead of returning to the castle. Each villager brings in ${after} per second instead of ${before}. Enemies will try to destroy the camp.`,
+        );
+      });
+      bind('tower', (it) => it.buildTower(i), () => {
+        const level = on.game().sites[i].tower?.level ?? 0;
+        if (level >= 3) return t('<b>Torre al máximo</b>', '<b>Tower at max level</b>');
+        const title = level ? t(`Mejorar torre a nivel ${level + 1}`, `Upgrade tower to level ${level + 1}`) : t('Torre', 'Tower');
+        return `<b>${title}</b>${t('Dispara a los saqueadores que se acerquen. Contra los arietes apenas sirve: para eso están los soldados.', 'Shoots nearby raiders. Use soldiers against rams instead.')}`;
+      });
+    });
+    if (touch) this.setMarkers(g);
+    const { boss } = g.place;
+    $('#boss').innerHTML = `<span class="face">${fit(boss, 60)}</span><div><strong>${capital(BOSS_NAME[boss]!)}</strong><span class="lives"></span><em></em>
+      <div class="bar"><i></i>${BOSS_CALLS.map((part) => `<u style="left:${part * 100}%"></u>`).join('')}</div></div>`;
+  }
+
+  private setMarkers(g: Game): void {
+    const dock = $('#dock');
+    this.markers = this.signs.map((sign, i) => {
       dock.append(sign);
-      const s = SITES[i];
-      const marker = document.createElement('button');
+      const s = g.map[i], marker = document.createElement('button');
       marker.className = 'marker';
       marker.dataset.marker = String(i);
       marker.setAttribute('aria-label', s.name);
       marker.innerHTML = `<span>${icon(RESOURCE_ICON[s.resource])}<b></b></span>`;
       $('#map-ui').append(marker);
-      this.markers.push(marker);
+      return marker;
     });
+    this.selectSite(-1);
   }
-
-  /** Builds the signs of the land. Call it when a run opens. */
-  setLand(g: Game): void { void g; }
 
   selectSite(site: number): void {
     if (!touch) return;
@@ -278,7 +343,7 @@ export class Hud {
     if (!touch) return;
     const { map, k, x, y, width, height } = view;
     const idle = $('.idle'), hint = $('#hint');
-    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent].join();
+    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent, $('#status').offsetWidth].join();
     if (this.placement === key) return;
     this.placement = key;
     el.style.width = `${map.w}px`;
@@ -294,6 +359,8 @@ export class Hud {
       const sign = view.marker(i);
       place(m, x + sign.x * k, y + sign.y * k);
     });
+    const status = $('#status');
+    if (status.offsetWidth > 0) occupied.push({ x: status.offsetLeft + status.offsetWidth / 2, y: status.offsetTop + status.offsetHeight / 2, w: status.offsetWidth, h: status.offsetHeight });
     // Leave room for the tall silhouettes at the edge of a cropped field.
     for (const p of map.towers) occupied.push({ x: x + p.x * k, y: y + (p.y - 36) * k, w: 54 * k, h: 110 * k });
     if (!idle.hidden) place(idle, map.tall ? width * 0.26 : width / 2, height - 24);
@@ -330,7 +397,7 @@ export class Hud {
     for (const r of RESOURCES) {
       const el = $(`[data-res=${r}]`), now = Math.floor(g.stock[r]);
       setText($('b', el), format(now));
-      setText($('small', el), `+${decimal(perSecond(g.income[r]))}/s`);
+      setText($('small', el), `+${rate(perSecond(g.income[r]))}/s`);
       setClass(el, 'gain', now > this.seen[r]);
       this.seen[r] = now;
     }
@@ -343,25 +410,25 @@ export class Hud {
       });
     }
     this.updateRaid(g, state.speed);
-    setText($('#speed'), state.speed === 1 ? '1×' : `${decimal(state.speed)}×`);
+    this.updatePath(g);
+    this.updateStatus(g, state.speed);
+    setText($('#speed'), `${Number.isInteger(state.speed) ? state.speed : decimal(state.speed)}×`);
     setClass($('#speed'), 'on', state.speed > 1);
-    setText($('#run-legacy'), String(g.legacy));
-    const auto = $('#auto');
-    auto.hidden = !g.mods.autoTrain;
-    setText(auto, g.autoTrain ? t('Capataz activo', 'Foreman on') : t('Capataz parado', 'Foreman off'));
-    setClass(auto, 'on', g.autoTrain);
-
+    setText($('#run-legacy'), format(g.legacy));
     ACTIONS.forEach((a, i) => {
       const b = this.actions[i], cost = a.cost(g), locked = a.locked?.(g) ?? false, ready = !locked && cost !== null && g.canPay(cost);
       setText($('b', b), a.name(g));
       setText($('small', b), a.note(g));
-      setHtml($('i', b), cost && !locked ? costHtml(cost, g) : locked ? icon('lock', 2) : '');
+      const working = a.id === 'age' && g.wonder.left > 0;
+      setHtml($('i', b), locked ? icon('lock', 2) : cost ? (touch ? shortCost(cost, g) : costHtml(cost, g)) : working && touch ? percent(nextPart(g)) : '');
       setHtml($('.art', b), a.art(g));
       if (touch) setClass(b, 'dense', !!cost && Object.keys(cost).length > 1 && Object.values(cost).some(n => n >= 1000));
+      setClass(b, 'wonder', a.id === 'age' && inWonder(g));
+      setClass(b, 'working', working);
       setClass(b, 'locked', locked);
       setClass(b, 'ready', ready);
-      setClass(b, 'done', cost === null);
-      setVar(b, '--paid', locked ? '0%' : `${Math.round(paid(g, cost) * 100)}%`);
+      setClass(b, 'done', cost === null && !working);
+      setVar(b, '--paid', locked ? '0%' : percent(working ? nextPart(g) : paid(g, cost)));
       // The card jumps once when the player reaches the price.
       if (!touch && ready && !this.wasReady[i]) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
       this.wasReady[i] = ready;
@@ -378,42 +445,82 @@ export class Hud {
     setClass($('#freeze'), 'on', state.frozen);
     const idle = $('.idle');
     idle.hidden = g.idle === 0 || g.bell || (touch && (state.armed || state.placing >= 0));
-    setText(idle, touch ? t(`Enviar ${g.idle} a ${SHORT_SITES[g.gatherSite]}`, `Send ${g.idle} to ${SHORT_SITES[g.gatherSite]}`) : t(`${g.idle} sin trabajo. Enviar a ${SITES[g.gatherSite].name}`, `${g.idle} idle. Send to ${SITES[g.gatherSite].name}`));
+    setText(idle, touch ? t(`Enviar ${g.idle} a ${shortName(g.map[g.gatherSite].name)}`, `Send ${g.idle} to ${shortName(g.map[g.gatherSite].name)}`) : t(`${g.idle} sin trabajo. Enviar a ${g.map[g.gatherSite].name}`, `${g.idle} idle. Send to ${g.map[g.gatherSite].name}`));
+    // The Wonder rises where this label is.
+    $('.ring-label').hidden = g.age > 0;
     this.updateSigns(g);
   }
 
+  private updatePath(g: Game): void {
+    const all = pathOf(g), late = inWonder(g), from = late ? AGE_STEPS : 0, steps = late ? all.slice(from) : all.slice(0, AGE_STEPS);
+    const done = stepsDone(g) - from, el = $('#path');
+    // Before the last age, the end of the path is the Wonder.
+    const goal = late ? '' : `<em>${fit('wonder', 30)}</em>`;
+    setHtml(el, steps.map((s) => `<i>${touch ? '' : late ? fit(s.icon, 30) : ''}</i>`).join('') + goal);
+    setVar(el, '--part', percent(nextPart(g)));
+    [...el.children].forEach((it, i) => {
+      setClass(it as HTMLElement, 'past', i < done);
+      setClass(it as HTMLElement, 'now', i === done);
+    });
+    setClass(el, 'working', g.wonder.left > 0);
+  }
+
+  private updateStatus(g: Game, speed: number): void {
+    for (const h of HELPERS) {
+      const b = $(`[data-helper=${h.id}]`);
+      b.hidden = !g.mods[h.id];
+      setClass(b, 'on', g[h.id]);
+    }
+    const king = $('.chip.king'), storm = $('.chip.storm'), alive = g.mods.king > 0 ? g.troops.find((it) => it.kind === 'king') : undefined;
+    king.hidden = g.mods.king === 0;
+    setClass(king, 'away', !alive);
+    setText($('b', king), alive ? percent(alive.hp / alive.maxHp) : t(`Vuelve en ${Math.ceil(seconds(g.kingIn, speed))} s`, `Back in ${Math.ceil(seconds(g.kingIn, speed))} s`));
+    setVar($('i', king), 'width', alive ? percent(alive.hp / alive.maxHp) : percent(1 - g.kingIn / KING.away));
+    storm.hidden = g.storm === 0;
+    setText($('b', storm), t(`Ventisca ${Math.ceil(seconds(g.storm, speed))} s`, `Blizzard ${Math.ceil(seconds(g.storm, speed))} s`));
+  }
+
+  private updateBoss(g: Game): void {
+    const boss = g.enemies.find((e) => ENEMY[e.kind].boss), part = boss ? Math.max(0, boss.hp / boss.maxHp) : 0, el = $('#boss');
+    setVar($('.bar i', el), 'width', `${(part * 100).toFixed(1)}%`);
+    setText($('em', el), percent(part));
+    el.querySelectorAll<HTMLElement>('u').forEach((u, i) => setClass(u, 'past', (boss?.calls ?? 0) > i));
+    const lives = (boss?.lives ?? 1) - 1;
+    setHtml($('.lives', el), icon('skull', 2).repeat(lives) + (lives > 0 ? t('Se levantará', 'He will rise') : ''));
+  }
+
   private updateRaid(g: Game, speed: number): void {
-    const { next } = g, done = g.final;
+    const { next, final } = g, panel = $('#raid');
     const eta = Math.ceil(seconds(next.eta, speed));
-    setClass($('#raid'), 'urgent', !done && next.eta < 7);
+    setClass(panel, 'urgent', !final && next.eta < 7);
+    setClass(panel, 'final', final);
+    $('#boss').hidden = !final;
+    $('#call').hidden = final;
+    if (final) this.updateBoss(g);
     // With a full map the button waits, and a dead button without a reason would look broken.
     setClass($('#call'), 'off', !g.canCall);
-    setHtml($('#call-gold'), `${icon('coin', 2)}+${g.callBonus}`);
-    setText($('#eta'), done ? '!' : touch ? `${eta}s` : String(eta));
-    if (this.wave === next) return;
+    setHtml($('#call-gold'), `${icon('coin', 2)}+${format(g.callBonus)}`);
+    setText($('#eta'), touch ? `${eta}s` : String(eta));
+    if (this.wave === next && this.wasFinal === final) return;
     this.wave = next;
+    this.wasFinal = final;
     this.placement = '';
-    document.querySelectorAll<HTMLElement>('.track i').forEach((el, i) => {
-      setClass(el, 'past', i < next.n - 1);
-      setClass(el, 'now', i === next.n - 1);
-    });
-    setText($('#wave-title'), touch && !done ? t(`Asalto ${next.n}`, `Raid ${next.n}`) : done ? t('Último asalto', 'Final raid') : t(`Asalto ${next.n}. ${WAVE_NAME[next.kind]}`, `Raid ${next.n}. ${WAVE_NAME[next.kind]}`));
+    setText($('#wave-title'), touch ? t(`Asalto ${next.n}`, `Raid ${next.n}`) : t(`Asalto ${next.n}. ${WAVE_NAME[next.kind]}`, `Raid ${next.n}. ${WAVE_NAME[next.kind]}`));
     const compact = touch && next.groups.length > 1;
     const where = [...new Set(next.groups.map(({ target }) => {
       if (target < 0) return compact ? t('Castillo', 'Castle') : t('el castillo', 'the castle');
-      return compact ? SHORT_SITES[target] : SITES[target].name;
+      return compact ? shortName(g.map[target].name) : g.map[target].name;
     }))];
     const target = touch && where.length > 1 ? where.join(' · ') : where.length > 2
       ? t(`Hacia ${where.length} sitios a la vez`, `Attacking ${where.length} sites at once`)
       : t(`Hacia ${where.join(' y ')}`, `Heading for ${where.join(' and ')}`);
-    setText($('#wave-who'), done && touch ? t('Derrota al Kan', 'Defeat the Khan') : done ? t('Aguanta hasta que caiga el Kan', 'Hold out until the Khan falls') : target);
-    $('#call').hidden = done;
+    setText($('#wave-who'), target);
     // On desktop the hint changes sides to avoid a warning.
-    const covers = (top: boolean) => !done && next.groups.some((it) => (top ? it.y < 48 : it.y > MAP.h - 34) && Math.abs(it.x - MAP.w / 2) < 480);
+    const covers = (top: boolean) => !final && next.groups.some((it) => (top ? it.y < 48 : it.y > MAP.h - 34) && Math.abs(it.x - MAP.w / 2) < 480);
     if (!touch) setClass($('#hint'), 'flip', covers(true) && !covers(false));
     this.entries.forEach((el, i) => {
       const group = next.groups[i];
-      el.hidden = done || !group;
+      el.hidden = final || !group;
       if (!group) return;
       const units = Object.entries(group.units);
       setHtml(el, units.filter(([, n]) => n > 0).map(([name, n]) => `<span>${icon(name, 1)}<b>${n}</b></span>`).join(''));
@@ -421,23 +528,25 @@ export class Hud {
       let y = Math.min(MAP.h - 34, Math.max(48, group.y));
       let x = Math.min(MAP.w - 52, Math.max(52, group.x));
       // The warning must not cover a sign, so it moves to the side of it.
-      const sign = SIGN_AT.find((at) => Math.abs(x - at.x) < 150 && y > at.y - 20 && y < at.y + 70);
+      const sign = this.signAt.find((at) => Math.abs(x - at.x) < 150 && y > at.y - 20 && y < at.y + 70);
       if (sign) x = sign.x + (x > sign.x ? 150 : -150);
       // A late raid can include three kinds of enemies in the same warning.
       const edge = Math.max(52, Math.ceil(el.offsetWidth * 0.62));
       if (edge > 80 && (x < edge || x > MAP.w - edge)) {
-        const near = SIGN_AT.find(at => Math.abs(at.x - x) < edge * 2 && Math.abs(y - at.y) < 70);
+        const near = this.signAt.find(at => Math.abs(at.x - x) < edge * 2 && Math.abs(y - at.y) < 70);
         if (near) y = near.y - 78;
       }
       el.style.left = `${Math.max(edge, Math.min(MAP.w - edge, x))}px`;
       el.style.top = `${y}px`;
+      const at = el.getBoundingClientRect(), status = $('#status').getBoundingClientRect();
+      if (at.right > status.left && at.top < status.bottom) el.style.top = `${y + ((status.bottom - at.top + 8) * el.offsetWidth) / at.width}px`;
     });
   }
 
   private updateSigns(g: Game): void {
     const targets = new Set(g.final ? [] : g.next.groups.map((it) => it.target));
     this.signs.forEach((p, i) => {
-      const { camp, tower } = g.sites[i], s = SITES[i], n = g.workers(i);
+      const { camp, tower } = g.sites[i], s = g.map[i], n = g.workers(i);
       const one = perSecond(g.yieldOf(i, camp !== null)), threat = targets.has(i);
       const guards = threat ? g.guards(i) : 0, defence = guards === 0 ? t('¡Sin defensa!', 'Unguarded!')
         : guards === 1 ? t('1 defiende', '1 guard') : t(`${guards} defienden`, `${guards} guards`);
@@ -452,13 +561,13 @@ export class Hud {
         ? s.rich ? t('Rico, expuesto', 'Rich, exposed') : t('Protegido', 'Protected')
         : s.rich ? t('Rico y sin protección', 'Rich, exposed') : t('Modesto y protegido', 'Modest, protected');
       setText($('.state', p), threat ? defence : tower ? t(`Torre de nivel ${tower.level}`, `Level ${tower.level} tower`) : status);
-      setText($('.sum', p), threat ? defence : `${n > 0 ? `+${decimal(one * n)}/s` : t('Vacío', 'Empty')} · ${n}/${g.slots(i)}`);
+      setText($('.sum', p), threat ? defence : `${n > 0 ? `+${rate(one * n)}/s` : t('Vacío', 'Empty')} · ${n}/${g.slots(i)}`);
       setClass(p, 'busy', n > 0);
       setClass(p, 'threat', threat);
       setClass(p, 'exposed', threat && guards === 0);
       setClass(p, 'safe', !threat && (tower !== null || !s.rich));
       setClass(p, 'chosen', g.gatherSite === i);
-      setText($('.crew b', p), n > 0 ? `+${decimal(one * n)}/s` : `${decimal(one)}/s`);
+      setText($('.crew b', p), n > 0 ? `+${rate(one * n)}/s` : `${rate(one)}/s`);
       setText($('.crew small', p), n > 0 ? t(`${n} de ${g.slots(i)} aldeanos`, `${n} of ${g.slots(i)} villagers`) : t('por aldeano', 'per villager'));
       setClass($('.crew', p), 'busy', n > 0);
       setClass($('[data-do=send]', p), 'off', n >= g.slots(i));

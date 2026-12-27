@@ -1,34 +1,20 @@
 import './screens.css';
 import { LANGUAGE, switchLanguage, t } from '../language.ts';
-import { seconds } from '../clock.ts';
-import { AGES, baseMods, CROWNS, DECREES, LANDS, RARITY, TREE, type Mods, type TreeNode } from '../sim/data.ts';
+import { AGES, DECREES, LANDS, RARITY } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
-import { buy, canBuy, isOpen, isUnlocked, levelOf, nextCost, type Meta, type Purse } from '../sim/meta.ts';
+import type { Meta } from '../sim/meta.ts';
 import { icon } from '../render/sprites.ts';
 import { keeps } from '../store.ts';
-import { $, decimal, touch } from './dom.ts';
+import { emblem, picture } from './art.ts';
+import { $, format, roman, touch } from './dom.ts';
 import { buzzes, canBuzz, toggleBuzz } from './phone.ts';
+import { crownCost, hasCrowns, hideScreen, legacyCost, on, screen, show } from './screen.ts';
 
-const screen = () => $('#screen');
-
-export function hideScreen(): void {
-  if (touch) $('#corner').append($('#settings'));
-  screen().hidden = true;
-  screen().innerHTML = '';
-}
-
-function show(html: string, kind: string): HTMLElement {
-  const el = screen();
-  el.className = kind;
-  el.innerHTML = html;
-  el.hidden = false;
-  el.querySelector<HTMLElement>('[data-first]')?.focus({ focusVisible: false } as FocusOptions);
-  if (touch) el.scrollTop = 0;
-  return el;
-}
-
-const on = (root: HTMLElement, name: string, run: () => void) => root.querySelector(`[data-go=${name}]`)?.addEventListener('click', run);
+export { hideScreen };
+export { showCampaign, showEra } from './campaign.ts';
+export { showResults, type Outcome } from './results.ts';
+export { showTree } from './tree.ts';
 
 const HELP = touch ? `
   <ul class="help" hidden>
@@ -36,40 +22,38 @@ const HELP = touch ? `
     <li>${icon('camp', 2)}<span>${t('<b>Expándete.</b> Construye campamentos en los yacimientos lejanos. Mantén pulsado un control para ver la ayuda.', '<b>Expand.</b> Build camps at distant sites. Hold a control to see what it does.')}</span></li>
     <li>${icon('soldier', 2)}<span>${t('<b>Defiende.</b> Arrastra el estandarte al círculo rojo o toca su número y luego el destino.', '<b>Defend.</b> Drag a banner to the red circle or tap its number and then the destination.')}</span></li>
     <li>${icon('horn', 2)}<span>${t('<b>Arenga.</b> Toca Arenga y luego el mapa para reforzar a tus tropas y aldeanos. Toca los cofres para abrirlos.', '<b>Rally.</b> Tap Rally, then the map, to boost your troops and villagers. Tap chests to open them.')}</span></li>
+    <li>${icon('wonder', 2)}<span>${t('<b>Conquista.</b> En la Edad Imperial, paga las cuatro fases de la Maravilla. Con la última llega el jefe: véncelo y la tierra es tuya.', '<b>Conquer.</b> In the Imperial Age, pay the four stages of the Wonder. The last one brings the boss. Defeat him and the land is yours.')}</span></li>
   </ul>` : `
   <ul class="help" hidden>
     <li>${icon('villager-food-0', 2)}<span>${t('<b>Recolecta.</b> Crea aldeanos y repártelos con los carteles del mapa o las teclas <kbd>1</kbd> a <kbd>6</kbd>.', '<b>Gather.</b> Train villagers and assign them with the map signs or keys <kbd>1</kbd> to <kbd>6</kbd>.')}</span></li>
     <li>${icon('camp', 2)}<span>${t('<b>Expándete.</b> Lo lejano es más rico, pero necesita campamento y atrae los asaltos.', '<b>Expand.</b> Distant sites are richer, but they need camps and attract more raids.')}</span></li>
     <li>${icon('soldier', 2)}<span>${t('<b>Defiende.</b> Las flechas rojas avisan de quién viene y a dónde. Arrastra los estandartes o pulsa <kbd>G</kbd> y haz clic. El ejército se reparte entre ellos.', '<b>Defend.</b> Red arrows show where enemies will attack. Drag a banner or press <kbd>G</kbd> and click. Your army splits between banners.')}</span></li>
     <li>${icon('horn', 2)}<span>${t('<b>Arenga.</b> Haz clic en el mapa para acelerar la recolección y reforzar a las tropas del círculo. También puedes pulsar <kbd>X</kbd> antes. Haz clic en los cofres para abrirlos.', '<b>Rally.</b> Click the map to boost production and damage inside the circle. You can also press <kbd>X</kbd> first. Click chests to open them.')}</span></li>
+    <li>${icon('wonder', 3)}<span>${t('<b>Conquista.</b> En la Edad Imperial, la carta <kbd>F</kbd> levanta la Maravilla en cuatro fases. Con la última llega el jefe: véncelo y la tierra es tuya.', '<b>Conquer.</b> In the Imperial Age, the card <kbd>F</kbd> raises the Wonder in four stages. The last one brings the boss. Defeat him and the land is yours.')}</span></li>
   </ul>`;
-
-/** The large sprites need a smaller scale than the icons. */
-const ICON_SCALE: Record<string, number> = {
-  villager: 2, soldier: 2, archer: 2, raider: 2, camp: 2, chest: 2, frenzy: 2, 'house-0': 2, tower: 1, rider: 1, flag: 1, warlord: 1, khan: 1,
-};
-const picture = (name: string, scale = 4) => icon(name, Math.min(scale, ICON_SCALE[name] ?? scale));
 
 export interface TitleActions { play: () => void; tree: () => void; feats: () => void; resume: (() => void) | null }
 
 /** `saved` is the run that waits, or null. `away` is the Legacy that the lands paid while the page was closed. */
 export function showTitle(meta: Meta, { saved, away }: { saved: { land: number; raid: number } | null; away: number }, go: TitleActions): void {
+  const travels = meta.conquered > 0 || meta.era > 0;
   const el = show(`
-    <div class="title">
+    <div class="title${meta.runs ? ' known' : ''}">
       <h1>Incremental Ages</h1>
-      <p>${t('Levanta un pueblo. Defiéndelo hasta que caiga. Vuelve más fuerte y vence al Kan.', 'Build a village. Defend it until it falls. Come back stronger and defeat the Khan.')}</p>
-      ${away ? `<p>+${away}</p>` : ''}
+      ${travels ? `<div class="lands"><span>${t('Era', 'Era')} ${roman(meta.era + 1)}</span>${LANDS.map((_, i) => `<i class="${i < meta.conquered ? 'done' : i === meta.conquered ? 'open' : ''}">${emblem(i, 42)}</i>`).join('')}</div>`
+        : `<p>${t('Levanta un pueblo, defiéndelo y construye una Maravilla. Conquista cinco tierras.', 'Build a village, defend it and raise a Wonder. Conquer five lands.')}</p>`}
+      ${away > 0 ? `<div class="paid">${icon('tribute', touch ? 2 : 3)}<p>${t(`Tus tierras han pagado <b>+${format(away)}</b> de Legado mientras no estabas.`, `Your lands paid <b>+${format(away)}</b> Legacy while you were away.`)}</p></div>` : ''}
       <div class="buttons">
-        ${saved === null ? '' : `<button class="btn big primary" data-go="resume" data-first>${t(`Continuar en el asalto ${saved.raid}`, `Continue at raid ${saved.raid}`)}</button>`}
-        <button class="btn big ${saved === null ? 'primary' : ''}" data-go="play" ${saved === null ? 'data-first' : ''}>${saved !== null ? t('Partida nueva', 'New run') : meta.runs ? t('Jugar otra vez', 'Play again') : t('Empezar', 'Start')}</button>
-        ${meta.runs ? `<button class="btn big" data-go="tree">${t('Árbol de Legado', 'Legacy Tree')}<span class="cost">${icon('legacy', 2)}${meta.legacy}</span></button>` : ''}
+        ${saved === null ? '' : `<button class="btn big primary resume" data-go="resume" data-first>${emblem(saved.land, 42)}<span>${t('Continuar', 'Continue')}<small>${LANDS[saved.land].name}, ${t(`asalto ${saved.raid}`, `raid ${saved.raid}`)}</small></span></button>`}
+        <button class="btn big ${saved === null ? 'primary' : ''}" data-go="play" ${saved === null ? 'data-first' : ''}>${travels ? t('Mapa de conquista', 'Conquest map') : saved !== null ? t('Partida nueva', 'New run') : meta.runs ? t('Jugar otra vez', 'Play again') : t('Empezar', 'Start')}</button>
+        ${meta.runs ? `<button class="btn big" data-go="tree">${touch ? t('Legado', 'Legacy') : t('Árbol de Legado', 'Legacy Tree')}${legacyCost(meta.legacy)}${hasCrowns(meta) && !touch ? crownCost(meta.crowns, 2) : ''}</button>` : ''}
         <button class="btn big" data-go="feats">${t('Hazañas', 'Feats')} ${meta.feats.length}/${FEATS.length}</button>
         <button class="btn big" data-go="help">${t('Cómo se juega', 'How to play')}</button>
         <button class="btn big" data-go="language" lang="${LANGUAGE === 'es' ? 'en' : 'es'}">${LANGUAGE === 'es' ? 'English' : 'Español'}</button></div>
       ${HELP}
-      ${meta.runs ? `<p class="record">${t(
-        `Tu récord es el asalto ${meta.best[meta.land]}, en ${meta.runs} ${meta.runs === 1 ? 'partida' : 'partidas'}.`,
-        `Best raid: ${meta.best[meta.land]} in ${meta.runs} ${meta.runs === 1 ? 'run' : 'runs'}.`,
+      ${meta.runs && !travels ? `<p class="record">${t(
+        `Tu récord es el asalto ${meta.best[0]}, en ${meta.runs} ${meta.runs === 1 ? 'partida' : 'partidas'}.`,
+        `Best raid: ${meta.best[0]} in ${meta.runs} ${meta.runs === 1 ? 'run' : 'runs'}.`,
       )}</p>` : ''}
       ${keeps() ? '' : `<p class="record">${t('Este navegador no deja guardar. Si cierras la página, pierdes el progreso.', 'This browser blocks saves. If you close the page, you lose your progress.')}</p>`}
     </div>`, 'front');
@@ -90,7 +74,7 @@ function taken(g: Game): string {
 export function showPause(g: Game, go: { resume: () => void; surrender: () => void }): void {
   const el = show(`
     <div class="sheet"><h2>${t('Pausa', 'Pause')}</h2>
-      <div class="buttons"><button class="btn big primary" data-go="resume" data-first>${t('Seguir', 'Resume')}</button><button class="btn big" data-go="surrender">${t('Rendirse y cobrar', 'Surrender and collect')}<span class="cost">${icon('legacy', 2)}${g.legacy}</span></button></div>
+      <div class="buttons"><button class="btn big primary" data-go="resume" data-first>${t('Seguir', 'Resume')}</button><button class="btn big" data-go="surrender">${t('Rendirse y cobrar', 'Surrender and collect')}${legacyCost(g.legacy)}</button></div>
       ${taken(g)}${HELP.replace(' hidden', '')}
     </div>`, 'over');
   if (touch) {
@@ -116,7 +100,7 @@ export const offerReady = (): boolean => !screen().hidden && performance.now() -
 /** What a decree gives at once, in numbers. */
 function gift(g: Game, id: string): string {
   if (id === 'levy') return `<span class="gift">${icon('soldier', 1)}+${g.levySize}</span>`;
-  if (id === 'supplies') return `<span class="gift">${icon('food', 2)}+${g.supply('food')} ${icon('wood', 2)}+${g.supply('wood')} ${icon('coin', 2)}+${g.supply('gold')}</span>`;
+  if (id === 'supplies') return `<span class="gift">${icon('food', 2)}+${format(g.supply('food'))} ${icon('wood', 2)}+${format(g.supply('wood'))} ${icon('coin', 2)}+${format(g.supply('gold'))}</span>`;
   return '';
 }
 
@@ -128,7 +112,7 @@ export function showDecrees(g: Game, go: { choose: (i: number) => void; reroll: 
   const left = g.mods.rerolls;
   offeredAt = performance.now();
   const el = show(`
-    <div class="ages decrees"><h2>${t('Decreto real', 'Royal Decree')}</h2><p>${t(`Asalto ${g.cleared} superado. Elige uno para esta partida.`, `Raid ${g.cleared} cleared. Choose one for this run.`)}</p>
+    <div class="ages decrees"><h2>${t('Decreto real', 'Royal Decree')}</h2><p>${g.cleared ? t(`Asalto ${g.cleared} superado. Elige uno para esta partida.`, `Raid ${g.cleared} cleared. Choose one for this run.`) : t('El Oráculo te da uno al empezar.', 'The Oracle gives you one at the start.')}</p>
       <div class="choices">${cards}</div>
       ${left > 0 ? `<button class="btn big" data-go="reroll">${t(`Cambiar los tres (${left})`, `Reroll all three (${left})`)}<kbd>R</kbd></button>` : ''}
     </div>`, 'over');
@@ -137,13 +121,13 @@ export function showDecrees(g: Game, go: { choose: (i: number) => void; reroll: 
 }
 
 export function showFeats(meta: Meta, back: () => void): void {
-  const row = (f: Feat) => `<li class="feat${meta.feats.includes(f.id) ? ' done' : ''}">${picture(f.icon)}<div><b>${f.name}</b>${f.desc}</div><span class="cost">${icon('legacy', 2)}${f.reward}</span></li>`;
+  const row = (f: Feat) => `<li class="feat${meta.feats.includes(f.id) ? ' done' : ''}">${picture(f.icon)}<div><b>${f.name}</b>${f.desc}</div>${legacyCost(f.reward)}</li>`;
   const el = show(`
     <div class="sheet feats"><header><h2>${t('Hazañas', 'Feats')}</h2><span>${meta.feats.length}/${FEATS.length}</span></header>
       <ul>${FEATS.map(row).join('')}</ul>
-      <div class="buttons"><button class="btn big primary" data-go="back" data-first>${t('Volver', 'Back')}</button></div>
+      <div class="buttons"><button class="btn big primary" data-go="play" data-first>${t('Volver', 'Back')}</button></div>
     </div>`, 'over');
-  on(el, 'back', back);
+  on(el, 'play', back);
 }
 
 export function toast(feat: Feat): void {
@@ -157,8 +141,8 @@ export function toast(feat: Feat): void {
 export function showElsewhere(): void {
   const el = show(`
     <div class="sheet"><h2>${t('Abierto en otra pestaña', 'Open in another tab')}</h2><p>${t('La partida sigue allí. Puedes traerla aquí.', 'The run goes on there. You can bring it here.')}</p>
-      <div class="buttons"><button class="btn big primary" data-go="here" data-first>${t('Jugar aquí', 'Play here')}</button></div></div>`, 'over');
-  on(el, 'here', () => location.reload());
+      <div class="buttons"><button class="btn big primary" data-go="play" data-first>${t('Jugar aquí', 'Play here')}</button></div></div>`, 'over');
+  on(el, 'play', () => location.reload());
 }
 
 export function showLandmarks(g: Game, choose: (i: 0 | 1) => void): void {
@@ -168,134 +152,4 @@ export function showLandmarks(g: Game, choose: (i: 0 | 1) => void): void {
       <div class="choices">${age.landmarks.map((l, i) => `<button class="choice" data-pick="${i}">${icon(`monument-${g.age * 2 + i}`, 4)}<b>${l.name}</b><span>${l.desc}</span><kbd>${i + 1}</kbd></button>`).join('')}</div>
     </div>`, 'over');
   el.querySelectorAll<HTMLElement>('[data-pick]').forEach((b) => b.addEventListener('click', () => choose(Number(b.dataset.pick) as 0 | 1)));
-}
-
-/** The nearest upgrade that the player cannot pay yet. */
-function nearMiss(meta: Meta): string {
-  const node = TREE.filter((n) => isUnlocked(meta, n) && nextCost(meta, n) !== null && nextCost(meta, n)! > meta.legacy)
-    .sort((a, b) => nextCost(meta, a)! - nextCost(meta, b)!)[0];
-  if (!node) return '';
-  const gap = nextCost(meta, node)! - meta.legacy;
-  return t(`Te ${gap === 1 ? 'falta' : 'faltan'} ${gap} de Legado para «${node.name}».`, `You need ${gap} more Legacy for “${node.name}”.`);
-}
-
-/** What the run left behind. `feats` are the ones that it completed, and `fury` is true when it opened a new level of fury. */
-export interface Outcome { previousBest: number; elapsed: number; feats: Feat[]; conquered: boolean; bonus: number }
-
-export function showResults(g: Game, meta: Meta, { previousBest, elapsed, feats }: Outcome, go: { play: () => void; tree: () => void; campaign: () => void; era: () => void; feats: () => void }): void {
-  const canSpend = TREE.some((n) => canBuy(meta, n)), won = g.over === 'victory';
-  const record = g.cleared > previousBest, gap = previousBest - g.cleared + 1;
-  const verdict = won ? t('El Kan ha caído. La frontera es tuya.', 'The Khan has fallen. The frontier is yours.')
-    : record ? t('Has llegado más lejos que nunca.', 'A new record!')
-    : gap === 1 ? t('Te faltó un asalto para batir tu récord.', 'One more raid would have set a new record.') : t(`Te faltaron ${gap} asaltos para batir tu récord.`, `You were ${gap} raids short of a new record.`);
-  const time = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`;
-  const el = show(`
-    <div class="sheet result${won ? ' won' : ''}"><h2>${won ? t('Victoria', 'Victory') : t('El pueblo ha caído', 'The village fell')}</h2><p>${verdict}</p>
-      <div class="road">${Array.from({ length: Math.max(10, g.cleared, previousBest) }, (_, i) => `<i class="${i < g.cleared ? 'past' : ''}${i === previousBest - 1 ? ' best' : ''}" style="--i:${i}">${i + 1}</i>`).join('')}</div>
-      <div class="gain">${icon('legacy', 5)}<b>+0</b><span>${t('de Legado', 'Legacy')}</span></div>
-      <dl><div><dt>${t('Asaltos superados', 'Raids cleared')}</dt><dd>${g.cleared}</dd></div><div><dt>${t('Enemigos vencidos', 'Enemies defeated')}</dt><dd>${g.kills}</dd></div><div><dt>${t('Duración', 'Time')}</dt><dd>${time}</dd></div></dl>
-      ${feats.length ? `<div class="news">${feats.map((f) => `<p>${picture(f.icon, 2)}${f.name}<span class="cost">${icon('legacy', 2)}+${f.reward}</span></p>`).join('')}</div>` : ''}
-      ${canSpend ? '' : `<p>${nearMiss(meta)}</p>`}
-      <div class="buttons"><button class="btn big ${canSpend ? 'primary' : ''}" data-go="tree" ${canSpend ? 'data-first' : ''}>${t('Gastar Legado', 'Spend Legacy')}<span class="cost">${icon('legacy', 2)}${meta.legacy}</span></button>
-      <button class="btn big ${canSpend ? '' : 'primary'}" data-go="play" ${canSpend ? '' : 'data-first'}>${t('Otra vez', 'Play again')}</button>
-      <button class="btn big" data-go="feats">${t('Hazañas', 'Feats')} ${meta.feats.length}/${FEATS.length}</button></div>
-    </div>`, 'over');
-  const counter = $('.gain b', el), from = performance.now();
-  const count = (now: number) => {
-    if (!counter.isConnected) return;
-    const k = Math.min(1, (now - from) / 900);
-    counter.textContent = `+${Math.round(g.legacy * (1 - (1 - k) ** 3))}`;
-    if (k < 1) requestAnimationFrame(count);
-  };
-  requestAnimationFrame(count);
-  on(el, 'feats', go.feats);
-  on(el, 'tree', go.tree);
-  on(el, 'play', go.play);
-}
-
-const times = (n: number) => `×${decimal(n)}`, plus = (n: number) => `+${Math.round(n)}`, duration = (n: number) => `${decimal(seconds(n))} s`;
-/** What each number of the rules means for the player. */
-const FIELDS: Partial<Record<keyof Mods, [label: string, format: (n: number) => string]>> = {
-  startVillagers: [t('Aldeanos al empezar', 'Starting villagers'), String], startStock: [t('Comida y madera al empezar', 'Starting food and wood'), plus], startSoldiers: [t('Soldados al empezar', 'Starting soldiers'), String],
-  startCamps: [t('Campamentos al empezar', 'Starting camps'), String], carry: [t('Carga por viaje', 'Load per trip'), times], villagerSpeed: [t('Velocidad de los aldeanos', 'Villager speed'), times],
-  troopDamage: [t('Daño de las tropas', 'Troop damage'), times], troopHp: [t('Vida de las tropas', 'Troop health'), times], tcHp: [t('Vida del castillo', 'Castle health'), times],
-  towerDamage: [t('Daño de torres y castillo', 'Tower and castle damage'), times], rallyDuration: [t('Duración de la Arenga', 'Rally duration'), duration], rallyCooldown: [t('Recarga de la Arenga', 'Rally cooldown'), duration],
-  rallyBonus: [t('Daño extra de la Arenga', 'Rally damage bonus'), (n) => `+${Math.round(n * 100)}%`], chestRate: [t('Frecuencia de los cofres', 'Chest frequency'), times], chestValue: [t('Valor de los cofres', 'Chest value'), times], legacy: [t('Legado por asalto', 'Legacy per raid'), times], rerolls: [t('Cambios de decreto', 'Decree rerolls'), String],
-};
-
-function effect(node: TreeNode, level: number): string {
-  const at = (l: number) => { const m = baseMods(); if (l > 0) node.apply(m, l); return m; };
-  const now = at(level), next = at(level + 1), max = level >= node.costs.length;
-  return (Object.keys(FIELDS) as (keyof Mods)[]).filter((k) => at(1)[k] !== baseMods()[k]).map((k) => {
-    const [label, fmt] = FIELDS[k]!;
-    return `<div><dt>${label}</dt><dd>${fmt(now[k] as number)}${max ? '' : ` <em>→ ${fmt(next[k] as number)}</em>`}</dd></div>`;
-  }).join('');
-}
-
-const BRANCH: Record<string, string> = {
-  hearth: 'root', bags: 'land', boots: 'land', pantry: 'land', settlers: 'land', foreman: 'land', edge: 'war', leather: 'war', veterans: 'war', fletcher: 'war', walls: 'war',
-  fist: 'king', speech: 'king', luck: 'king', chronicle: 'lore', watch: 'lore', phoenix: 'lore', council: 'lore', dynasty: 'lore',
-};
-
-export function showTree(meta: Meta, go: { play: () => void; bought: (node: TreeNode) => void; /** Opens the other tree. */ turn: () => void; /** An open run waits in the title. */ back: boolean }, purse: Purse = 'legacy', selected = purse === 'legacy' ? 'hearth' : 'glory'): void {
-  const NODES = purse === 'legacy' ? TREE : CROWNS;
-  const at = new Map(NODES.map((n) => [n.id, n]));
-  const lines = NODES.filter((n) => n.requires).map((n) => {
-    const from = at.get(n.requires!)!;
-    return `<line x1="${from.x}" y1="${from.y}" x2="${n.x}" y2="${n.y}" class="${BRANCH[n.id]}${levelOf(meta, n.id, purse) ? ' owned' : isUnlocked(meta, n, purse) ? ' open' : ''}" />`;
-  }).join('');
-  const nodes = NODES.map((n) => {
-    const level = levelOf(meta, n.id, purse), cost = nextCost(meta, n, purse), open = isUnlocked(meta, n, purse);
-    const state = !open ? 'locked' : cost === null ? 'max' : canBuy(meta, n, purse) ? 'can' : 'poor';
-    return `<button class="node ${state} ${BRANCH[n.id]}${level ? ' owned' : ''}" data-id="${n.id}" style="left:${n.x}%;top:${n.y}%" aria-label="${open ? `${n.name}. ${n.desc}` : t('Mejora oculta', 'Hidden upgrade')}">
-      <span class="face">${open ? picture(n.icon) : icon('lock', 3)}</span>
-      <span class="pips">${n.costs.length > 6 ? (level || '') : n.costs.map((_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</span>
-      ${open ? `<b>${n.name}</b>` : ''}<span class="price">${!open ? '' : cost === null ? t('Completa', 'Maxed') : `${icon('legacy', 2)}${cost}`}</span></button>`;
-  }).join('');
-  const el = show(`
-    <div class="tree">
-      <header><h2>${t('Árbol de Legado', 'Legacy Tree')}</h2><div class="purse">${icon('legacy', 3)}<b>${meta[purse]}</b></div><button class="btn big primary" data-go="play">${go.back ? t('Volver', 'Back') : t('Otra vez', 'Play again')}<kbd>${t('Intro', 'Enter')}</kbd></button></header>
-      <div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${nodes}</div>
-      <aside class="detail"></aside>
-    </div>`, 'full');
-  const purchase = (n: TreeNode) => {
-    if (!buy(meta, n, purse)) return;
-    go.bought(n);
-    showTree(meta, go, purse, n.id);
-    $(`[data-id=${n.id}]`, el).classList.add('bought');
-  };
-  const describe = (id: string) => {
-    const n = at.get(id)!, cost = nextCost(meta, n, purse), level = levelOf(meta, id, purse);
-    const price = cost === null ? t('Ya está completa.', 'Fully upgraded.')
-      : !canBuy(meta, n, purse) ? t(`Cuesta ${cost}. Te ${cost - meta[purse] === 1 ? 'falta' : 'faltan'} ${cost - meta[purse]}.`, `Costs ${cost}. You need ${cost - meta[purse]} more.`)
-      : touch ? `<button class="btn primary" data-go="buy">${t('Comprar', 'Buy')} ${icon('legacy', 2)}${cost}</button>`
-      : t(`Pulsa la mejora para comprarla por ${cost}.`, `Click this upgrade to buy it for ${cost}.`);
-    $('.detail', el).innerHTML = isUnlocked(meta, n, purse)
-      ? `<h3>${n.name}</h3><p>${n.desc}</p><dl>${effect(n, level)}</dl><p class="price">${price}</p>`
-      : `<h3>${t('Mejora oculta', 'Hidden upgrade')}</h3><p>${t(`Compra antes «${at.get(n.requires!)!.name}» para descubrirla.`, `Buy “${at.get(n.requires!)!.name}” first to reveal this upgrade.`)}</p>`;
-    on(el, 'buy', () => purchase(n));
-    el.querySelectorAll('.node').forEach((b) => b.classList.toggle('chosen', (b as HTMLElement).dataset.id === id));
-  };
-  el.querySelectorAll<HTMLElement>('.node').forEach((b) => {
-    const n = at.get(b.dataset.id!)!;
-    if (touch) b.addEventListener('click', () => describe(n.id));
-    else {
-      b.addEventListener('pointerenter', () => describe(n.id));
-      b.addEventListener('focus', () => describe(n.id));
-      b.addEventListener('click', () => purchase(n));
-    }
-  });
-  on(el, 'play', go.play);
-  describe(selected);
-}
-
-export function showCampaign(meta: Meta, army: { land: number; troops: number; decrees: number } | null, go: { play: () => void; tree: () => void; crowns: () => void; era: () => void; back: () => void; changed: () => void }): void {
-  const el = show(`<div class="sheet"><h2>${army ? army.troops : ''}</h2><div class="buttons">${LANDS.map((l, i) => `<button class="btn" data-land="${i}" ${isOpen(meta, i) ? '' : 'disabled'}>${l.name}</button>`).join('')}<button class="btn" data-go="tree">Tree</button><button class="btn" data-go="era">Era</button><button class="btn" data-go="back">Back</button></div></div>`, 'over');
-  el.querySelectorAll<HTMLElement>('[data-land]').forEach((b) => b.addEventListener('click', () => { meta.land = Number(b.dataset.land); go.changed(); go.play(); }));
-  on(el, 'tree', go.tree); on(el, 'era', go.era); on(el, 'back', go.back);
-}
-
-export function showEra(meta: Meta, go: { start: () => void; back: () => void }): void {
-  const el = show(`<div class="sheet"><h2>${meta.era + 1}</h2><div class="buttons"><button class="btn" data-go="start">OK</button><button class="btn" data-go="back">Back</button></div></div>`, 'over');
-  on(el, 'start', go.start); on(el, 'back', go.back);
 }
