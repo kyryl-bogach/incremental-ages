@@ -7,12 +7,15 @@ An incremental game with a medieval economy. Each site that you work is a site t
 ![Three squads defend the distant sites, and red signs warn of the next raid](docs/screenshots/raid.webp)
 
 Gather food, wood and gold. Advance through four ages. Place your banners before each raid arrives.
+Then build the Wonder of the land and defeat the lord of war who comes to destroy it.
 When the town falls, spend the Legacy that you earned in a permanent tree, and go further in the next run.
 
-- **Decrees.** After every second raid you pick one of three. There are 24, from common to epic, and they last one run.
-- **Raids.** Raiders, rams, fast horsemen and two warlords come before the Khan. The map shows who comes and where.
-- **Fury.** Each victory over the Khan opens a harder horde that pays more Legacy. It has no limit.
-- **Feats.** 19 goals pay Legacy once and reward another way to play.
+- **Lands.** Five lands with their own map, rules, enemies, Wonder and boss. The steppe rides, the north freezes, and the desert has only two passes.
+- **The Wonder.** Four stages. Each stage gives a power and calls the horde, and the last one brings the boss.
+- **The march.** After a conquest, your decrees and your best troops go with you to the next land. The lands that you own send caravans.
+- **New Eras.** Conquer all the lands and start the world again. The crowns buy a king who fights, peoples with their own style, and more.
+- **Decrees.** After every second raid you pick one of three. There are 24, from common to epic.
+- **Feats.** 28 goals pay Legacy once and reward another way to play.
 
 | Title | Start of a run | Legacy tree |
 |---|---|---|
@@ -54,13 +57,14 @@ Add `?seed=5` to the address to repeat the same run.
 
 - `src/sim`: the rules. It has no graphics, so the tests and the bot use it directly.
 - `src/sim/data.ts`: all the content and the balance numbers. Change the difficulty here.
-- `src/render`: the PixiJS scene. `pixels.ts` has the drawing tools and the palette. `sprites.ts` and `ground.ts` draw all the art in code.
+- `src/render`: the PixiJS scene. `pixels.ts` has the drawing tools and the palette. `sprites.ts`, `creatures.ts`, `wonder.ts`, `nature.ts` and `ground.ts` draw all the art in code.
 - `src/ui`: HTML interface and screens. `frames.ts` draws the pixel frames that `style.css` uses.
 - `src/language.ts`: Spanish or English, from the browser or from the button in the title. Each text has both languages in one place.
 - `public/sw.js`: the offline copy. It asks the server first, so a new version arrives at the next visit.
 - `src/audio.ts` and `src/music.ts`: synthesized sound and music. There are no audio files.
 
-The browser keeps the progress in `localStorage`, in the key `incremental-ages.save`. The open run is in `incremental-ages.run`.
+The browser keeps the progress in `localStorage`, in the key `incremental-ages.save.2`. The open run is in `incremental-ages.run`.
+The game reads the saves of the older versions and does not change them.
 If you change the shape of `Game`, change `SAVED_RUN` in `game.ts`, so an old run does not load.
 
 ## Deploy
