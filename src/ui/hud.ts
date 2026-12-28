@@ -113,15 +113,15 @@ function shortCost(cost: Cost, g: Game): string {
 }
 
 /** The helpers of the trees. The player can stop each one. */
-const HELPERS = [
-  { id: 'autoTrain', art: 'villager', name: t('Capataz', 'Foreman'), tip: t('Crea aldeanos solo en cuanto hay comida.', 'Trains villagers as soon as you have enough food.') },
-  { id: 'autoForge', art: 'tools', name: t('Senescal', 'Steward'), tip: t('Compra útiles y forja solo cuando cuestan poco para ti.', 'Buys tools and forge levels when they are cheap for you.') },
-  { id: 'autoArmy', art: 'soldier', name: t('Mariscal', 'Marshal'), tip: t('Entrena tropas solo cuando te sobran recursos.', 'Trains troops when you have resources to spare.') },
+export const HELPERS = [
+  { id: 'autoTrain', art: 'villager', name: t('Auto aldeanos', 'Auto villagers'), tip: t('Crea aldeanos solo en cuanto hay comida.', 'Trains villagers as soon as you have enough food.') },
+  { id: 'autoForge', art: 'tools', name: t('Auto mejoras', 'Auto upgrades'), tip: t('Compra útiles y forja solo cuando cuestan poco para ti.', 'Buys tools and forge levels when they are cheap for you.') },
+  { id: 'autoArmy', art: 'soldier', name: t('Auto tropas', 'Auto troops'), tip: t('Entrena tropas solo cuando te sobran recursos.', 'Trains troops when you have resources to spare.') },
 ] as const;
 
 export interface HudHandlers {
   act: (run: (g: Game) => boolean) => void;
-  helper: (id: 'autoTrain' | 'autoForge' | 'autoArmy') => void;
+  helper: (id: typeof HELPERS[number]['id']) => void;
   pause: () => void;
   mute: () => void;
   music: () => void;
@@ -183,13 +183,13 @@ export class Hud {
       ? t(`<b>Camino a la conquista</b>${capital(BOSS_NAME[g().place.boss]!)} llega en el asalto ${LAST_RAID}, o antes si terminas la Maravilla. Cada fase te da un poder contra él. Si cae, la tierra es tuya.`, `<b>Path to the conquest</b>${BOSS_NAME[g().place.boss]} comes with raid ${LAST_RAID}, or before if you finish the Wonder. Each stage gives you a power for that battle. Win it and the land is yours.`)
       : t(`<b>Camino a la conquista</b>Llega a la ${AGES.at(-1)!.name} y levanta la Maravilla antes del asalto ${LAST_RAID}, porque con él viene ${BOSS_NAME[g().place.boss]}.`, `<b>Path to the conquest</b>Reach the ${AGES.at(-1)!.name} and raise the Wonder before raid ${LAST_RAID}, because ${BOSS_NAME[g().place.boss]!.replace(/^The/, 'the')} comes with it.`)));
     setTip($('.legacy'), () => t('<b>Legado de esta partida</b>Lo cobras al acabar. Cada asalto superado da más que el anterior, y conquistar la tierra da mucho más.', '<b>Legacy this run</b>Collect it when the run ends. Each raid you clear earns more than the last, and a conquest earns much more.'));
-    $('#status').innerHTML = `<div id="helpers">${HELPERS.map((h) => `<button class="btn" data-helper="${h.id}" aria-label="${h.name}" hidden>${fit(h.art, 26)}<span>${h.name}</span></button>`).join('')}</div>
+    $('#status').innerHTML = `<div id="helpers">${HELPERS.map((h) => `<button class="btn" data-helper="${h.id}" aria-label="${h.name}" hidden>${fit(h.art, 26)}<span>${h.name}</span><b></b></button>`).join('')}</div>
       <div class="chip king" hidden>${fit('king', 40)}<div><b></b><div class="bar"><i></i></div></div></div>
       <div class="chip storm" hidden>${icon('storm', 2)}<b></b></div>`;
     for (const h of HELPERS) {
       const b = $(`[data-helper=${h.id}]`);
       b.addEventListener('click', () => on.helper(h.id));
-      setTip(b, () => `<b>${h.name}</b>${h.tip} ${g()[h.id] ? t('Ahora trabaja.', 'It works now.') : t('Ahora está parado.', 'It is off now.')}`);
+      setTip(b, () => `<b>${h.name}</b>${h.tip} ${g()[h.id] ? t('Pulsa para apagarlo.', 'Press to turn it off.') : t('Pulsa para encenderlo.', 'Press to turn it on.')}`);
     }
     setTip($('.king'), () => t(`<b>El Rey</b>Va al lugar de tu última Arenga y golpea a todos los de alrededor. Si cae, vuelve en ${duration(KING.away)}.`, `<b>The King</b>He goes to the place of your last Rally and hits everyone around him. If he falls, he returns in ${duration(KING.away)}.`));
     setTip($('.storm'), () => t('<b>Ventisca</b>Todos andan más despacio y el trabajo rinde la mitad.', '<b>Blizzard</b>Everybody walks slower and the work yields half.'));
@@ -253,7 +253,6 @@ export class Hud {
       $('#full').addEventListener('click', on.full);
       setTip($('#full'), () => t('<b>Pantalla completa</b>Oculta las barras del móvil.', '<b>Full screen</b>Hides the bars of the phone.'));
     }
-    settings.append($('#helpers'));
     $('#stock').insertAdjacentHTML('beforeend', `<div id="health" class="panel">${icon('town-0', 1)}<span></span></div>`);
     const orders = $('.orders');
     $('.idle').removeAttribute('style');
@@ -497,6 +496,8 @@ export class Hud {
       const b = $(`[data-helper=${h.id}]`);
       b.hidden = !g.mods[h.id];
       setClass(b, 'on', g[h.id]);
+      setText($('b', b), g[h.id] ? 'ON' : 'OFF');
+      b.ariaPressed = String(g[h.id]);
     }
     const king = $('.chip.king'), storm = $('.chip.storm'), alive = g.mods.king > 0 ? g.troops.find((it) => it.kind === 'king') : undefined;
     king.hidden = g.mods.king === 0;

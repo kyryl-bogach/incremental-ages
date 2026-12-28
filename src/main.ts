@@ -18,7 +18,7 @@ import { bank, bankOld, canStartEra, claimFeats, collectAway, firstConquest, isO
 import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
 import { fillScreen, isFull, toggleFull } from './ui/fullscreen.ts';
-import { ACTIONS, Hud } from './ui/hud.ts';
+import { ACTIONS, HELPERS, Hud } from './ui/hud.ts';
 import { createHints, type Progress } from './ui/hints.ts';
 import { buzz, keepAwake, keepOffline } from './ui/phone.ts';
 import { hideScreen, offerReady, showCampaign, showDecrees, showElsewhere, showEra, showFeats, showLandmarks, showPause, showResults, showTitle, showTree, toast, type Outcome } from './ui/screens.ts';
@@ -31,6 +31,8 @@ const OLD_SAVES = ['incremental-ages.save', 'frontera.save'];
 const MUTE = 'incremental-ages.muted';
 const MUSIC = 'incremental-ages.music';
 const SPEED = 'incremental-ages.speed';
+/** The helpers that the player turned off. They stay off in the next runs. */
+const HELPERS_OFF = 'incremental-ages.helpers-off';
 const RUN = 'incremental-ages.run';
 const MARCH = 'incremental-ages.march';
 
@@ -127,6 +129,7 @@ let armed = false;
 let rallyTarget: Point | null = null;
 let muted = read(MUTE) === '1';
 let music = read(MUSIC) !== '0';
+const helpersOff = new Set((read(HELPERS_OFF) ?? '').split(','));
 let bannerLeft = 0;
 /** Seconds since the last hit to the castle. */
 let calm = Infinity;
@@ -178,8 +181,14 @@ const act = (run: (g: Game) => boolean): void => {
 
 const hud = new Hud({
   act,
-  // The helpers are in the pause menu of a phone.
-  helper: (id) => { if (mode === 'run' || mode === 'paused') { game[id] = !game[id]; playClick(true); } },
+  helper: (id) => {
+    if (mode !== 'run') return;
+    game[id] = !game[id];
+    if (game[id]) helpersOff.delete(id);
+    else helpersOff.add(id);
+    write(HELPERS_OFF, [...helpersOff].join());
+    playClick(true);
+  },
   pause: () => pause(),
   mute: () => toggleMute(),
   music: () => toggleMusic(),
@@ -233,7 +242,9 @@ function toggleMusic(): void {
 
 function newGame(land: number, march?: March): Game {
   const seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 2 ** 31);
-  return new Game(modsFor(meta, land), { bestWave: meta.best[land], bestAge: meta.bestAge }, seed, land, march);
+  const g = new Game(modsFor(meta, land), { bestWave: meta.best[land], bestAge: meta.bestAge }, seed, land, march);
+  for (const { id } of HELPERS) if (helpersOff.has(id)) g[id] = false;
+  return g;
 }
 
 /** Starts a run in the land that the player chose. The army that waits for that land joins. */
@@ -463,7 +474,7 @@ function installTouch(): void {
 
   field.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || mode !== 'run' || game.stopped) return;
-    if (e.target instanceof Element && e.target.closest('.idle')) return;
+    if (e.target instanceof Element && e.target.closest('.idle, #helpers')) return;
     active = e.pointerId;
     field.setPointerCapture(e.pointerId);
     const p = scene.toMap(e.clientX, e.clientY);
