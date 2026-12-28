@@ -76,7 +76,7 @@ export const LANDS: LandDef[] = [
       near(t('Mijo', 'Millet Field'), 'food', 450, 330), near(t('Saucedal', 'Willows'), 'wood', 830, 330), near(t('Arroyo dorado', 'Golden Brook'), 'gold', 640, 490),
       far(t('Pastos altos', 'High Pasture'), 'food', 215, 140), far(t('Pinar del viento', 'Windy Pines'), 'wood', 1065, 140), far(t('Túmulo antiguo', 'Ancient Barrow'), 'gold', 215, 500),
     ],
-    elites: ['bowrider'], boss: 'khatun', hp: 6.5, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
+    elites: ['bowrider'], boss: 'khatun', hp: 9, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
   },
   {
     id: 'north', name: t('El Norte', 'The North'), about: t('Nieve, pinos y un mar que nunca trae buenas noticias.', 'Snow, pines, and a sea that never brings good news.'),
@@ -85,7 +85,7 @@ export const LANDS: LandDef[] = [
       near(t('Centeno', 'Rye Field'), 'food', 480, 170), near(t('Abetal', 'Fir Grove'), 'wood', 800, 170), near(t('Vena helada', 'Frozen Vein'), 'gold', 640, 490),
       far(t('Bosque negro', 'Black Forest'), 'wood', 180, 300), far(t('Mina de los enanos', 'Dwarven Mine'), 'gold', 1100, 300), far(t('Valle abrigado', 'Sheltered Vale'), 'food', 960, 500),
     ],
-    elites: ['berserker'], boss: 'jarl', hp: 42, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
+    elites: ['berserker'], boss: 'jarl', hp: 70, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
     apply: (m) => { m.foodYield *= 0.5; m.woodYield *= 2; },
   },
   {
@@ -95,7 +95,7 @@ export const LANDS: LandDef[] = [
       near(t('Palmeral', 'Date Palms'), 'food', 500, 445), near(t('Acacias', 'Acacias'), 'wood', 780, 445), near(t('Pozo de oro', 'Gold Pit'), 'gold', 455, 200),
       far(t('Oasis', 'Oasis'), 'food', 205, 130), far(t('Minas del rey', "King's Mines"), 'gold', 1075, 130), far(t('Cedros', 'Cedars'), 'wood', 1075, 490),
     ],
-    elites: ['elephant'], boss: 'sultan', hp: 180, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
+    elites: ['elephant'], boss: 'sultan', hp: 230, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
     apply: (m) => { m.goldYield *= 1.5; },
   },
   {
@@ -105,7 +105,7 @@ export const LANDS: LandDef[] = [
       near(t('Campo quemado', 'Burnt Field'), 'food', 825, 385), near(t('Troncos negros', 'Black Trunks'), 'wood', 455, 385), near(t('Ascuas de oro', 'Golden Embers'), 'gold', 640, 495),
       far(t('Granero del Kan', "Khan's Granary"), 'food', 205, 170), far(t('Empalizada', 'Palisade'), 'wood', 1075, 170), far(t('Tesoro de la Horda', 'Hoard of the Horde'), 'gold', 1050, 500),
     ],
-    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 750, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
+    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 1100, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
   },
 ];
 
@@ -131,6 +131,8 @@ export const TROOPS: Record<TroopKind, TroopDef> = {
   archer: { name: t('Arquero', 'Archer'), ranks: [t('Arquero', 'Archer'), t('Arquero', 'Archer'), t('Ballestero', 'Crossbowman'), t('Arbalestero', 'Arbalester')], hp: 38, damage: 8, period: 0.9, speed: 88, range: 135, cost: { food: 20, wood: 35 }, costGrowth: 1.1, vsRam: 0.4, age: 1 },
   rider: { name: t('Jinete', 'Rider'), ranks: [t('Jinete', 'Rider'), t('Jinete', 'Rider'), t('Caballero', 'Knight'), t('Paladín', 'Paladin')], hp: 140, damage: 20, period: 0.8, speed: 180, range: 30, cost: { food: 50, gold: 30 }, costGrowth: 1.12, vsRam: 1, age: 2 },
 };
+/** An order for 5 or 10 troops takes at most this part of the stock. */
+export const BATCH = 0.25;
 export const TROOP_KINDS = Object.keys(TROOPS) as TroopKind[];
 export const FIGHTERS: Record<FighterKind, Pick<TroopDef, 'hp' | 'damage' | 'period' | 'speed' | 'range' | 'vsRam'> & { splash?: number }> = {
   ...TROOPS,
@@ -165,7 +167,7 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   bowrider: { hp: 44, damage: 7, period: 1.1, speed: 105, range: 125, gold: 6 },
   berserker: { hp: 85, damage: 15, period: 0.6, speed: 92, range: 24, gold: 8 },
   elephant: { hp: 420, damage: 24, period: 1.5, speed: 38, range: 40, gold: 25, splash: 60 },
-  khan: { hp: 1500, damage: 26, period: 1, speed: 34, range: 40, gold: 100, boss: true, splash: 40 },
+  khan: { hp: 3000, damage: 26, period: 1, speed: 34, range: 40, gold: 100, boss: true, splash: 40 },
   khatun: { hp: 1300, damage: 20, period: 0.6, speed: 60, range: 150, gold: 100, boss: true },
   jarl: { hp: 1900, damage: 40, period: 0.9, speed: 44, range: 40, gold: 100, boss: true, splash: 55 },
   sultan: { hp: 2600, damage: 45, period: 1.4, speed: 30, range: 50, gold: 100, boss: true, splash: 80 },
@@ -211,7 +213,7 @@ export interface StageDef { name: string; desc: string; icon: string; /** What t
 export const WONDER = {
   /** The age that lets the player start it. */
   age: 3,
-  cost: { food: 5000, wood: 9000, gold: 5000 }, growth: 2.4,
+  cost: { food: 5000, wood: 9000, gold: 5000 }, growth: 2.15,
   /** Seconds of work for each stage. */
   time: 14,
   /** The horde answers to the first stages with an extra raid of this size. */
@@ -408,7 +410,7 @@ export const AGES: AgeDef[] = [
   },
   {
     name: t('Edad de los Castillos', 'Castle Age'),
-    cost: { food: 420, gold: 260 },
+    cost: { food: 550, gold: 340 },
     bonus: 12,
     landmarks: [
       { name: t('Torre del Homenaje', 'The Keep'), icon: 'tower', desc: t('El castillo dispara 3 flechas a la vez, con el doble de daño y más alcance.', 'The castle shoots 3 arrows at a time, with double damage and a longer range.'), apply: (m) => { m.keep = true; } },
@@ -417,7 +419,7 @@ export const AGES: AgeDef[] = [
   },
   {
     name: t('Edad Imperial', 'Imperial Age'),
-    cost: { food: 1300, gold: 900 },
+    cost: { food: 2600, gold: 1800 },
     bonus: 25,
     landmarks: [
       { name: t('Academia de Guerra', 'War Academy'), icon: 'sword', desc: t('Las tropas golpean en área y hacen un 50% más de daño.', 'Troops hit an area and deal 50% more damage.'), apply: (m) => { m.splash = true; m.troopDamage *= 1.5; } },

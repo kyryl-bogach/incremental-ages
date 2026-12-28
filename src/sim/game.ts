@@ -1,5 +1,5 @@
 import {
-  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BOSS_CALLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, MAP, RAID_LEGACY, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
+  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BATCH, BOSS_CALLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, MAP, RAID_LEGACY, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
   type Cost, type Decree, type EnemyKind, type FighterKind, type Gift, type LandDef, type Mods, type Resource, type SiteDef, type TroopKind, type WaveKind,
 } from './data.ts';
 import { random, RNG_STEP } from './rng.ts';
@@ -260,6 +260,24 @@ export class Game {
   troopCost(kind: TroopKind): Cost {
     const { cost, costGrowth } = TROOPS[kind], k = this.mods.troopCost * (kind === 'rider' && this.place.horses ? 0.6 : 1) * costGrowth ** this.count(kind);
     return Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, Math.round(n * k)]));
+  }
+
+  /** How many troops one order trains, and their price. A rich town trains a squad at a time, and never for more than a part of its stock. */
+  batch(kind: TroopKind): { count: number; cost: Cost } {
+    const cost = this.troopCost(kind), { costGrowth } = TROOPS[kind];
+    for (const count of [10, 5]) {
+      const k = (costGrowth ** count - 1) / (costGrowth - 1);
+      const all: Cost = Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, Math.round(n * k)]));
+      if (RESOURCES.every((r) => (all[r] ?? 0) <= this.stock[r] * BATCH)) return { count, cost: all };
+    }
+    return { count: 1, cost };
+  }
+
+  trainBatch(kind: TroopKind): boolean {
+    const { count, cost } = this.batch(kind);
+    if (!this.unlocked(kind) || !this.pay(cost)) return false;
+    for (let i = 0; i < count; i++) this.addTroop(kind);
+    return true;
   }
 
   get toolsCost(): Cost { return { gold: Math.round(TOOLS.gold * TOOLS.growth ** this.tools) }; }

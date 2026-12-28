@@ -354,6 +354,8 @@ export function playEvent(e: GameEvent): void {
 }
 
 /** Each level starts one step higher and then comes back, so a tree with many levels never becomes sharp. */
+/** The castle takes its first hit after a calm moment. */
+export function playAlarm(): void { duck(0.4, 1); for (const at of [0, 0.22, 0.44]) tone(392, 0.2, 0.16, 'sawtooth', at, 1.12); }
 export function playBuy(level: number): void { const k = level % 5; chord([0, 2, 4].map((n) => PENTATONIC[(k + n) % 5] * (k + n > 4 ? 1.5 : 0.75)), 0.12, 0.055, 0.35); tone(PENTATONIC[k] * 3, 0.4, 0.025, 'sine', 0.15); }
 export function playFeat(): void { chord([784, 988, 1175, 1568], 0.12, 0.06, 0.35); }
 

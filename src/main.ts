@@ -4,7 +4,7 @@ import '@fontsource/jersey-20';
 import 'pixi.js/unsafe-eval';
 import { Application } from 'pixi.js';
 import './ui/style.css';
-import { playArrival, playBuy, playClick, playEra, playEvent, playFeat, playVictory, setMood, setMusic, setMuted, unlockAudio } from './audio.ts';
+import { playAlarm, playArrival, playBuy, playClick, playEra, playEvent, playFeat, playVictory, setMood, setMusic, setMuted, unlockAudio } from './audio.ts';
 import { LANGUAGE, t } from './language.ts';
 import { PACE } from './clock.ts';
 import { read, remove, write } from './store.ts';
@@ -128,6 +128,8 @@ let rallyTarget: Point | null = null;
 let muted = read(MUTE) === '1';
 let music = read(MUSIC) !== '0';
 let bannerLeft = 0;
+/** Seconds since the last hit to the castle. */
+let calm = Infinity;
 /** The banner that the next click on the map moves, or -1. */
 let placing = -1;
 /** A banner that the pointer holds. */
@@ -256,9 +258,10 @@ function play(run: Open): void {
   ({ id: runId, game } = run);
   hud.setLand(game);
   setMood(game.place.id);
-  hint = createHints(meta.runs === 0);
+  hint = createHints(meta.bestAge === 0);
   progress = { rallied: false, moved: false };
   frozen = false;
+  calm = Infinity;
   placing = -1;
   drag = null;
   scene.close = false;
@@ -405,6 +408,10 @@ function react(e: GameEvent): void {
   if (e.type === 'wave' || e.type === 'answer' || e.type === 'bossCalls') {
     const wave = e.type === 'wave' ? e.n : 0;
     playArrival(game.enemies.filter((it) => it.wave === wave).map((it) => it.kind));
+  }
+  if (e.type === 'tcHit') {
+    if (calm > 12) { playAlarm(); announce(t('¡Atacan el castillo!', 'The castle is under attack!'), 'danger'); }
+    calm = 0;
   }
   if (e.type === 'wave') buzz([40, 60, 40]);
   else if (e.type === 'tcHit' || e.type === 'destroyed') buzz(35);
@@ -622,6 +629,8 @@ app.ticker.add((ticker) => {
     for (debt += scaled; debt >= STEP; debt -= STEP) game.step();
   }
   for (const e of game.events.splice(0)) react(e);
+  if (!frozen && !game.stopped) calm += dt;
+  document.body.classList.toggle('siege', mode === 'run' && calm < 1.5);
   if (mode === 'ending' && (endIn -= dt) <= 0) finish();
   if (mode === 'run') {
     if (game.stopped && $('#screen').hidden) openChoice();

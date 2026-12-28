@@ -323,6 +323,24 @@ test('an order does not take the banner that already covers a target', () => {
   assert.equal(g.guards(5), 1);
 });
 
+test('a rich town trains a squad with one order, and the price is the sum of all', () => {
+  const g = newGame();
+  g.stock = { food: 60, wood: 0, gold: 60 };
+  assert.equal(g.batch('soldier').count, 1);
+  assert.deepEqual(g.batch('soldier').cost, g.troopCost('soldier'));
+  rich(g);
+  const { count, cost } = g.batch('soldier'), { food } = g.stock;
+  assert.equal(count, 10);
+  assert.ok(g.trainBatch('soldier'));
+  assert.equal(g.count('soldier'), 10);
+  assert.equal(food - g.stock.food, cost.food);
+  const one = newGame();
+  rich(one);
+  for (let i = 0; i < 10; i++) one.trainTroop('soldier');
+  assert.ok(Math.abs((1e7 - one.stock.food) / cost.food! - 1) < 0.03);
+  assert.equal(g.trainBatch('archer'), false, 'the age still counts');
+});
+
 test('riders go alone to the place under attack, and squads stay at their banner', () => {
   const g = lateGame();
   g.trainTroop('rider'); g.trainTroop('soldier');
