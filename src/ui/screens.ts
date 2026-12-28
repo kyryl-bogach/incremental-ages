@@ -1,6 +1,6 @@
 import './screens.css';
 import { LANGUAGE, switchLanguage, t } from '../language.ts';
-import { AGES, DECREES, LANDS, LAST_RAID, RARITY } from '../sim/data.ts';
+import { AGES, DECREES, LANDS, LAST_RAID, RARITY, UNIONS, unionsOf } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
 import type { Meta } from '../sim/meta.ts';
@@ -22,6 +22,7 @@ const HELP = touch ? `
     <li>${icon('camp', 2)}<span>${t('<b>Expándete.</b> Construye campamentos en los yacimientos lejanos. Mantén pulsado un control para ver la ayuda.', '<b>Expand.</b> Build camps at distant sites. Hold a control to see what it does.')}</span></li>
     <li>${icon('soldier', 2)}<span>${t('<b>Defiende.</b> Arrastra el estandarte al círculo rojo o toca su número y luego el destino.', '<b>Defend.</b> Drag a banner to the red circle or tap its number and then the destination.')}</span></li>
     <li>${icon('horn', 2)}<span>${t('<b>Arenga.</b> Toca Arenga y luego el mapa para reforzar a tus tropas y aldeanos. Toca los cofres para abrirlos.', '<b>Rally.</b> Tap Rally, then the map, to boost your troops and villagers. Tap chests to open them.')}</span></li>
+    <li>${icon('skull', 2)}<span>${t('<b>Rompe el ataque.</b> Cuando un jefe marca el suelo de rojo, toca Arenga para aturdirlo, o saca de ahí a tus tropas.', '<b>Break the attack.</b> When a boss marks the ground in red, tap Rally to stun him, or move your troops away.')}</span></li>
     <li>${icon('wonder', 2)}<span>${t(`<b>Conquista.</b> El jefe llega en el asalto ${LAST_RAID}: véncelo y la tierra es tuya. En la Edad Imperial, la Maravilla te da poderes contra él.`, `<b>Conquer.</b> The boss comes with raid ${LAST_RAID}. Defeat him and the land is yours. In the Imperial Age, the Wonder gives you powers for that battle.`)}</span></li>
   </ul>` : `
   <ul class="help" hidden>
@@ -29,6 +30,7 @@ const HELP = touch ? `
     <li>${icon('camp', 2)}<span>${t('<b>Expándete.</b> Lo lejano es más rico, pero necesita campamento y atrae los asaltos.', '<b>Expand.</b> Distant sites are richer, but they need camps and attract more raids.')}</span></li>
     <li>${icon('soldier', 2)}<span>${t('<b>Defiende.</b> Las flechas rojas avisan de quién viene y a dónde. Arrastra los estandartes o pulsa <kbd>G</kbd> y haz clic. El ejército se reparte entre ellos.', '<b>Defend.</b> Red arrows show where enemies will attack. Drag a banner or press <kbd>G</kbd> and click. Your army splits between banners.')}</span></li>
     <li>${icon('horn', 2)}<span>${t('<b>Arenga.</b> Haz clic en el mapa para acelerar la recolección y reforzar a las tropas del círculo. También puedes pulsar <kbd>X</kbd> antes. Haz clic en los cofres para abrirlos.', '<b>Rally.</b> Click the map to boost production and damage inside the circle. You can also press <kbd>X</kbd> first. Click chests to open them.')}</span></li>
+    <li>${icon('skull', 2)}<span>${t('<b>Rompe el ataque.</b> Cuando un jefe marca el suelo de rojo, pulsa <kbd>X</kbd> para aturdirlo, o saca de ahí a tus tropas.', '<b>Break the attack.</b> When a boss marks the ground in red, press <kbd>X</kbd> to stun him, or move your troops away.')}</span></li>
     <li>${icon('wonder', 3)}<span>${t(`<b>Conquista.</b> El jefe llega en el asalto ${LAST_RAID}: véncelo y la tierra es tuya. En la Edad Imperial, la carta <kbd>F</kbd> levanta la Maravilla, y cada fase te da un poder contra él.`, `<b>Conquer.</b> The boss comes with raid ${LAST_RAID}. Defeat him and the land is yours. In the Imperial Age, the card <kbd>F</kbd> raises the Wonder, and each stage gives you a power for that battle.`)}</span></li>
   </ul>`;
 
@@ -67,8 +69,9 @@ export function showTitle(meta: Meta, { saved, away }: { saved: { land: number; 
 
 /** The landmarks and the decrees of the run. */
 function taken(g: Game): string {
+  const unions = UNIONS.filter((u) => g.unions.includes(u.id)).map((u) => `<span class="union">${icon(u.icon, 1)}${u.name}</span>`);
   const names = [...g.landmarks.map((pick, age) => AGES[age].landmarks[pick].name), ...DECREES.filter((d) => g.decrees[d.id]).map((d) => d.name + (g.decrees[d.id] > 1 ? ` ×${g.decrees[d.id]}` : ''))];
-  return names.length ? `<div class="taken">${names.map((n) => `<span>${n}</span>`).join('')}</div>` : '';
+  return names.length ? `<div class="taken">${unions.join('')}${names.map((n) => `<span>${n}</span>`).join('')}</div>` : '';
 }
 
 export function showPause(g: Game, go: { resume: () => void; surrender: () => void }): void {
@@ -104,10 +107,20 @@ function gift(g: Game, id: string): string {
   return '';
 }
 
+/** Two decrees can join into a legendary one. The card tells the partner, or what it completes now. */
+function bond(g: Game, id: string): string {
+  const now = g.completes(id);
+  if (now) return `<span class="bond now"><strong>${t('Completa', 'Completes')} ${t(`«${now.name}»`, `“${now.name}”`)}</strong>${now.desc}</span>`;
+  const next = unionsOf(id).find((u) => !g.unions.includes(u.id) && !g.decrees[id]);
+  if (!next) return '';
+  const other = DECREES.find((d) => d.id === next.pair.find((it) => it !== id))!;
+  return `<span class="bond">${t(`Con ${other.name}: «${next.name}»`, `With ${other.name}: “${next.name}”`)}</span>`;
+}
+
 export function showDecrees(g: Game, go: { choose: (i: number) => void; reroll: () => void }): void {
   const cards = g.offer!.map((id, i) => {
     const d = DECREES.find((it) => it.id === id)!, owned = g.decrees[id] ?? 0;
-    return `<button class="choice ${d.rarity}" data-pick="${i}" style="--i:${i}"><em class="rarity">${RARITY[d.rarity].name}${owned ? t(`. Ya tienes ${owned}`, `. You have ${owned}`) : ''}</em>${picture(d.icon)}<b>${d.name}</b><span>${d.desc}</span>${gift(g, id)}<kbd>${i + 1}</kbd></button>`;
+    return `<button class="choice ${d.rarity}${g.completes(id) ? ' joins' : ''}" data-pick="${i}" style="--i:${i}"><em class="rarity">${RARITY[d.rarity].name}${owned ? t(`. Ya tienes ${owned}`, `. You have ${owned}`) : ''}</em>${picture(d.icon)}<b>${d.name}</b><span>${d.desc}</span>${gift(g, id)}${bond(g, id)}<kbd>${i + 1}</kbd></button>`;
   }).join('');
   const left = g.mods.rerolls;
   offeredAt = performance.now();

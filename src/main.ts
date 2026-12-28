@@ -11,7 +11,7 @@ import { read, remove, write } from './store.ts';
 import { portrait } from './render/view.ts';
 import { FONT, Scene } from './render/scene.ts';
 import { cursor } from './render/sprites.ts';
-import { AGES, BOSS_NAME, DECREES, STAGES, TROOP_KINDS } from './sim/data.ts';
+import { AGES, BOSS_NAME, DECREES, ENEMY, MAP, SKILL_NAME, STAGES, TROOP_KINDS, UNIONS } from './sim/data.ts';
 import type { Feat } from './sim/feats.ts';
 import { Game, STEP, type GameEvent, type March, type Point } from './sim/game.ts';
 import { bank, bankOld, canStartEra, claimFeats, collectAway, firstConquest, isOpen, levelOf, modsFor, newMeta, parseMeta, startEra, type Meta, type Purse } from './sim/meta.ts';
@@ -211,11 +211,16 @@ const hud = new Hud({
 
 const CURSORS = { rally: cursor('horn', 1, 9), chest: cursor('hand', 5, 0) };
 
+const clamp = (v: number, most: number) => Math.max(0, Math.min(most, v));
 function armRally(): void {
   if (mode !== 'run' || game.rally.cooldown > 0) return;
+  // While a boss prepares his great attack, one touch of the button breaks it.
+  const boss = game.strike && game.enemies.find((e) => ENEMY[e.kind].boss);
   placing = -1;
+  // He can come from outside of the map, where no Rally can land.
+  if (boss && game.click({ x: clamp(boss.x, MAP.w), y: clamp(boss.y, MAP.h) }, true)) { armed = false; progress.rallied = true; return; }
   armed = !armed;
-  if (touch) rallyTarget = game.map.find((s) => game.aim(s)?.kind === 'rally') ?? game.troops[0] ?? null;
+  if (touch) rallyTarget = game.map.find((s) => game.aim(s, true)?.kind === 'rally') ?? game.troops[0] ?? null;
   playClick(true);
 }
 
@@ -349,7 +354,8 @@ function settle(run: Open): Outcome {
 
 function end(): void {
   mode = 'ending';
-  endIn = 1.7;
+  // The fall of a boss takes a moment to enjoy.
+  endIn = game.over === 'victory' ? 3 : 1.7;
   outcome = settle({ id: runId, game, elapsed });
   outcome.feats.unshift(...feats);
 }
@@ -436,7 +442,14 @@ function react(e: GameEvent): void {
   else if (e.type === 'age') announce(AGES[game.age - 1].landmarks[game.landmarks.at(-1)!].name, 'good');
   else if (e.type === 'answer') announce(t('¡La horda ha visto las obras!', 'The horde has seen the works!'), 'danger');
   else if (e.type === 'wonder' && e.what === 'done') announce(t(`${STAGES[e.stage - 1].name}, en pie`, `${STAGES[e.stage - 1].name} complete`), 'good');
-  else if (e.type === 'boss') { announce(t(`¡Llega ${BOSS_NAME[e.who]}!`, `${BOSS_NAME[e.who]} is here!`), 'danger'); setMood('boss'); }
+  else if (e.type === 'boss') { announce(upper(BOSS_NAME[e.who]!), 'title'); setMood('boss'); }
+  else if (e.type === 'bossAims') {
+    const ready = game.rally.cooldown === 0, name = SKILL_NAME[e.skill];
+    announce(!ready ? t(`${name}. ¡Sal de lo rojo!`, `${name}. Leave the red ground!`) : touch ? t(`${name}. ¡Toca Arenga!`, `${name}. Tap Rally!`) : t(`${name}. ¡Pulsa X!`, `${name}. Press X!`), 'danger');
+  }
+  else if (e.type === 'bossBroken') announce(t('Aturdido. ¡A por él!', 'Stunned. Strike now!'), 'good');
+  else if (e.type === 'union') announce(t(`Decreto legendario. ${UNIONS.find((u) => u.id === e.id)!.name}`, `Legendary decree. ${UNIONS.find((u) => u.id === e.id)!.name}`), 'legend');
+  else if (e.type === 'glory' && e.n === 0) announce(t('Gloria perdida', 'Glory lost'), 'danger');
   else if (e.type === 'bossCalls') announce(t(`${upper(BOSS_NAME[e.who]!)} pide refuerzos`, `${BOSS_NAME[e.who]} calls for help`), 'danger');
   else if (e.type === 'bossRises') announce(t(`${upper(BOSS_NAME[e.who]!)} se levanta`, `${BOSS_NAME[e.who]} rises again`), 'danger');
   else if (e.type === 'storm' && e.on) announce(t('Ventisca', 'Blizzard'), 'frenzy');
@@ -469,7 +482,7 @@ function installTouch(): void {
     if (!marker) return p;
     const site = game.map[Number(marker.dataset.marker)];
     // A banner at the centre of a site can block the Arenga.
-    return armed && game.aim(site)?.kind !== 'rally' ? p : site;
+    return armed && game.aim(site, true)?.kind !== 'rally' ? p : site;
   };
 
   field.addEventListener('pointerdown', (e) => {
@@ -516,7 +529,7 @@ function installTouch(): void {
     if (moved >= 0) { putBanner(moved, p); return; }
     if (armed) {
       rallyTarget = p;
-      if (game.click(p) === 'rally') { progress.rallied = true; armed = false; }
+      if (game.click(p, true) === 'rally') { progress.rallied = true; armed = false; }
       return;
     }
     const site = game.map.findIndex((s) => s === p);
@@ -540,12 +553,12 @@ function installMouse(): void {
     if (e.button === 2) { game.order(p); armed = false; placing = -1; progress.moved = true; playClick(true); return; }
     if (e.button !== 0) return;
     if (placing >= 0) { putBanner(placing, p); return; }
-    const aim = game.aim(p);
+    const aim = game.aim(p, armed);
     if (aim?.kind === 'banner') {
       armed = false;
       drag = { banner: aim.index, x: e.clientX, y: e.clientY, moved: false };
       app.canvas.setPointerCapture(e.pointerId);
-    } else if (game.click(p) === 'rally') {
+    } else if (game.click(p, armed) === 'rally') {
       progress.rallied = true;
       armed = false;
     }
@@ -634,7 +647,7 @@ function orderHint(): string | null {
 
 app.ticker.add((ticker) => {
   const dt = Math.min(0.1, ticker.deltaMS / 1000);
-  const scaled = dt * PACE * speed;
+  const scaled = dt * PACE * speed * scene.pace;
   easePace(ticker.elapsedMS);
   if (mode === 'run' && !frozen && !game.stopped) {
     elapsed += dt;
@@ -646,16 +659,17 @@ app.ticker.add((ticker) => {
   if (mode === 'ending' && (endIn -= dt) <= 0) finish();
   if (mode === 'run') {
     if (game.stopped && $('#screen').hidden) openChoice();
-    if ((checkIn -= dt) <= 0) { checkIn = 0.5; checkFeats().forEach(toast); }
+    // A feat waits while a great moment is on the screen.
+    if ((checkIn -= dt) <= 0 && scene.pace === 1) { checkIn = 0.5; checkFeats().forEach(toast); }
     if ((saveIn -= dt) <= 0) saveRun();
   }
 
   const at = pointer && mode === 'run' ? scene.toMap(pointer.x, pointer.y) : null;
   const held = drag?.moved ? drag.banner : placing;
   scene.placing = at && held >= 0 ? { banner: held, at } : null;
-  const aim = at && held < 0 ? game.aim(at) : null;
+  const aim = at && held < 0 ? game.aim(at, armed) : null;
   scene.hovered = aim?.kind === 'banner' ? aim.index : -1;
-  const preview = touch ? (armed && rallyTarget ? game.aim(rallyTarget) : null) : aim;
+  const preview = touch ? (armed && rallyTarget ? game.aim(rallyTarget, true) : null) : aim;
   scene.preview = preview?.kind === 'rally' ? preview.at : null;
   const shape = held >= 0 ? 'grabbing' : aim?.kind === 'banner' ? 'grab' : aim ? CURSORS[aim.kind] : armed ? 'crosshair' : '';
   if (app.canvas.dataset.shape !== shape) { app.canvas.dataset.shape = shape; app.canvas.style.cursor = shape; }

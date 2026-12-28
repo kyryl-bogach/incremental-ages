@@ -67,6 +67,14 @@ body:not(.touch).playing #toast { top: 152px; }
     #settings .btn { flex: none; }
   }
 }
+/* Two decrees that join. */
+.choice .bond { justify-self: stretch; align-self: end; padding-top: 7px; border-top: 3px dotted #b59c6c; font-size: 20px; line-height: 20px; color: #7a4a16; }
+.choice .bond.now { padding: 6px 8px 8px; border: 0; background: #7a2f1a; color: #ffe9c4; box-shadow: 0 0 0 3px var(--gold); }
+.bond strong { display: block; font-weight: 400; font-size: 23px; line-height: 23px; color: var(--gold); }
+.choice.joins { animation: deal .3s calc(var(--i) * 70ms) backwards, joins .8s .4s infinite alternate; }
+@keyframes joins { from { filter: drop-shadow(0 0 0 var(--gold)); } to { filter: drop-shadow(0 0 16px var(--gold)); } }
+.taken .union { display: flex; align-items: center; gap: 5px; background: #7a2f1a; color: var(--gold); }
+.taken .union .icon { height: 20px; width: auto; }
 /* The numbers of a decree that pays at once. */
 .choice .gift { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; font-size: 24px; }
 .choice .gift .icon { max-height: 30px; }

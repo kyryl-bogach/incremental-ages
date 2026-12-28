@@ -1,8 +1,9 @@
 import { t } from '../language.ts';
 import { perSecond, seconds } from '../clock.ts';
-import { AGES, BOSS_CALLS, BOSS_NAME, CARAVAN, ENEMY, FORGE, KING, LAST_RAID, MAP, RALLY, RESOURCES, RESOURCE_NAME, STAGES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, WONDER, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
+import { AGES, BOSS_CALLS, BOSS_NAME, CARAVAN, ENEMY, FORGE, GLORY, KING, LAST_RAID, MAP, RALLY, RESOURCES, RESOURCE_NAME, STAGES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, WONDER, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
-import { mapOf, type View } from '../render/view.ts';
+import { mapOf } from '../render/layout.ts';
+import type { View } from '../render/view.ts';
 import { icon } from '../render/sprites.ts';
 import { fit, RESOURCE_ICON } from './art.ts';
 import { $, capital, duration, format, rate, short, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
@@ -139,6 +140,8 @@ export class Hud {
   private signs: HTMLElement[] = [];
   private signAt: { x: number; y: number }[] = [];
   private markers: HTMLElement[] = [];
+  /** The browser tells it when it changes. To ask on each frame makes the page measure everything again. */
+  private statusWidth = 0;
   private readonly selectors: HTMLElement[] = [];
   private readonly entries: HTMLElement[];
   private readonly seen: Record<Resource, number> = { food: 0, wood: 0, gold: 0 };
@@ -185,6 +188,7 @@ export class Hud {
     setTip($('.legacy'), () => t('<b>Legado de esta partida</b>Lo cobras al acabar. Cada asalto superado da más que el anterior, y conquistar la tierra da mucho más.', '<b>Legacy this run</b>Collect it when the run ends. Each raid you clear earns more than the last, and a conquest earns much more.'));
     $('#status').innerHTML = `<div id="helpers">${HELPERS.map((h) => `<button class="btn" data-helper="${h.id}" aria-label="${h.name}" hidden>${fit(h.art, 26)}<span>${h.name}</span><b></b></button>`).join('')}</div>
       <div class="chip king" hidden>${fit('king', 40)}<div><b></b><div class="bar"><i></i></div></div></div>
+      <div class="chip glory" hidden>${icon('flag', 2)}<b></b></div>
       <div class="chip storm" hidden>${icon('storm', 2)}<b></b></div>`;
     for (const h of HELPERS) {
       const b = $(`[data-helper=${h.id}]`);
@@ -192,6 +196,8 @@ export class Hud {
       setTip(b, () => `<b>${h.name}</b>${h.tip} ${g()[h.id] ? t('Pulsa para apagarlo.', 'Press to turn it off.') : t('Pulsa para encenderlo.', 'Press to turn it on.')}`);
     }
     setTip($('.king'), () => t(`<b>El Rey</b>Va al lugar de tu última Arenga y golpea a todos los de alrededor. Si cae, vuelve en ${duration(KING.away)}.`, `<b>The King</b>He goes to the place of your last Rally and hits everyone around him. If he falls, he returns in ${duration(KING.away)}.`));
+    setTip($('.glory'), () => t(`<b>Gloria ×${g().glory}</b>Tus tropas hacen un ${percent(GLORY.each * g().glory)} más de daño, y los asaltos dan ese mismo extra de Legado. Sube con cada asalto limpio, y el doble si lo adelantas mucho. Si tocan el castillo o derriban un edificio, la pierdes.`,
+      `<b>Glory ×${g().glory}</b>Your troops deal ${percent(GLORY.each * g().glory)} more damage, and raids give as much extra Legacy. It grows with each clean raid, twice as fast if you call it very early. You lose it if the enemy hits the castle or destroys a building.`));
     setTip($('.storm'), () => t('<b>Ventisca</b>Todos andan más despacio y el trabajo rinde la mitad.', '<b>Blizzard</b>Everybody walks slower and the work yields half.'));
     setTip($('#pause'), () => touch ? t('<b>Pausa</b>Ajustes y ayuda.', '<b>Pause</b>Settings and help.') : t('<b>Pausa</b><kbd>Esc</kbd>', '<b>Pause</b><kbd>Esc</kbd>'));
     setTip($('#speed'), () => t('<b>Velocidad</b>La primera conquista abre 2×, y la primera Nueva Era, 3×. Los rendimientos y las duraciones se indican a 1×.', '<b>Speed</b>The first conquest opens 2×, and the first New Era opens 3×. Yields and durations assume 1×.'));
@@ -223,11 +229,12 @@ export class Hud {
     });
     setTip($('#freeze'), () => t('<b>Parar el tiempo</b>Todo se detiene, y puedes seguir dando órdenes.', '<b>Freeze time</b>Stop the clock while you give orders.'));
 
-    $('#map-ui').innerHTML = `<div class="ring-label" style="left:${TC.x}px;top:${TC.y - TC.range - 14}px">${t('Zona protegida por el castillo', 'Protected by the castle')}</div>`
-      + `<button class="btn idle" style="left:${TC.x}px;top:${TC.y + 62}px" hidden></button>`
+    $('#map-ui').innerHTML = `<div class="ring-label">${t('Zona protegida por el castillo', 'Protected by the castle')}</div>`
+      + `<button class="btn idle" hidden></button>`
       + Array.from({ length: 3 }, () => '<div class="entry" hidden></div>').join('') + '<div id="signs"></div>';
     this.entries = [...document.querySelectorAll<HTMLElement>('.entry')];
     if (touch) this.setupTouch(on);
+    new ResizeObserver(([it]) => { this.statusWidth = it.contentRect.width; }).observe($('#status'));
     this.speeds = [...document.querySelectorAll<HTMLElement>('#speed, #quick')];
     $('.idle').addEventListener('click', () => on.act((it) => { let any = false; while (it.idle > 0 && it.send(it.gatherSite)) any = true; return any; }));
     $('#call').addEventListener('click', () => on.act((it) => it.callWave()));
@@ -255,7 +262,6 @@ export class Hud {
     }
     $('#stock').insertAdjacentHTML('beforeend', `<div id="health" class="panel">${icon('town-0', 1)}<span></span></div>`);
     const orders = $('.orders');
-    $('.idle').removeAttribute('style');
     $('#hud').append(orders);
     orders.append($('#call'));
     orders.insertAdjacentHTML('beforeend', `<div id="flags">${Array.from({ length: AGES.length + 1 }, (_, i) =>
@@ -275,6 +281,9 @@ export class Hud {
   setLand(g: Game): void {
     const { on } = this;
     this.signAt = mapOf(g.land, false).signs;
+    const { x, y } = g.town;
+    $('.ring-label').style.cssText = `left:${x}px;top:${y - TC.range - 14}px`;
+    if (!touch) $('.idle').style.cssText = `left:${x}px;top:${y + 62}px`;
     this.wave = undefined;
     this.placement = '';
     for (const el of [...this.signs, ...this.markers]) el.remove();
@@ -356,7 +365,7 @@ export class Hud {
     if (!touch) return;
     const { map, k, x, y, width, height } = view;
     const idle = $('.idle'), hint = $('#hint');
-    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent, $('#status').offsetWidth, $('#quick').hidden].join();
+    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent, this.statusWidth, $('#quick').hidden].join();
     if (this.placement === key) return;
     this.placement = key;
     el.style.width = `${map.w}px`;
@@ -464,9 +473,12 @@ export class Hud {
     const rally = $<HTMLButtonElement>('#rally'), left = g.rally.cooldown;
     if (rally.disabled !== (left > 0)) rally.disabled = left > 0;
     setClass(rally, 'on', state.armed);
+    // The moment to break the great attack of a boss.
+    const breaks = left === 0 && g.strike !== null;
+    setClass(rally, 'breaks', breaks);
     setVar(rally, '--charge', percent(1 - left / g.mods.rallyCooldown));
     const cooldown = Math.ceil(seconds(left, state.speed));
-    setText($('span', rally), left > 0 && touch ? `${cooldown} s` : left > 0 ? t(`Arenga ${cooldown} s`, `Rally ${cooldown} s`) : t('Arenga', 'Rally'));
+    setText($('span', rally), left > 0 && touch ? `${cooldown} s` : left > 0 ? t(`Arenga ${cooldown} s`, `Rally ${cooldown} s`) : breaks ? t('¡Rómpelo!', 'Break it!') : t('Arenga', 'Rally'));
     setText($('#freeze span'), state.frozen ? t('Seguir', 'Resume') : t('Parar', 'Freeze'));
     setClass($('#freeze'), 'on', state.frozen);
     const idle = $('.idle');
@@ -504,6 +516,9 @@ export class Hud {
     setClass(king, 'away', !alive);
     setText($('b', king), alive ? percent(alive.hp / alive.maxHp) : t(`Vuelve en ${Math.ceil(seconds(g.kingIn, speed))} s`, `Back in ${Math.ceil(seconds(g.kingIn, speed))} s`));
     setVar($('i', king), 'width', alive ? percent(alive.hp / alive.maxHp) : percent(1 - g.kingIn / KING.away));
+    const glory = $('.chip.glory');
+    if (glory.hidden === g.glory > 0) glory.hidden = g.glory === 0;
+    setText($('b', glory), touch ? `×${g.glory}` : t(`Gloria ×${g.glory}`, `Glory ×${g.glory}`));
     storm.hidden = g.storm === 0;
     setText($('b', storm), t(`Ventisca ${Math.ceil(seconds(g.storm, speed))} s`, `Blizzard ${Math.ceil(seconds(g.storm, speed))} s`));
   }
@@ -578,8 +593,9 @@ export class Hud {
     this.signs.forEach((p, i) => {
       const { camp, tower } = g.sites[i], s = g.map[i], n = g.workers(i);
       const one = perSecond(g.yieldOf(i, camp !== null)), threat = targets.has(i);
-      const guards = threat ? g.guards(i) : 0, defence = guards === 0 ? t('¡Sin defensa!', 'Unguarded!')
-        : guards === 1 ? t('1 defiende', '1 guard') : t(`${guards} defienden`, `${guards} guards`);
+      const { ready, coming } = threat ? g.guards(i) : { ready: 0, coming: 0 }, guards = ready + coming;
+      const defence = guards === 0 ? t('¡Sin defensa!', 'Unguarded!') : ready === 0 ? t(`${coming} en camino`, `${coming} on the way`)
+        : ready === 1 ? t('1 defiende', '1 guard') : t(`${ready} defienden`, `${ready} guards`);
       if (touch) {
         const marker = this.markers[i];
         setText($('b', marker), String(n));
@@ -593,6 +609,10 @@ export class Hud {
       setText($('.state', p), threat ? defence : tower ? t(`Torre de nivel ${tower.level}`, `Level ${tower.level} tower`) : status);
       setText($('.sum', p), threat ? defence : `${n > 0 ? `+${rate(one * n)}/s` : t('Vacío', 'Empty')} · ${n}/${g.slots(i)}`);
       setClass(p, 'busy', n > 0);
+      // A sign steps back while a fight goes on behind it.
+      const quiet = g.enemies.some((e) => Math.abs(e.x - this.signAt[i].x) < 125 && Math.abs(e.y - this.signAt[i].y - 20) < 95);
+      setClass(p, 'quiet', quiet);
+      if (touch) setClass(this.markers[i], 'quiet', quiet);
       setClass(p, 'threat', threat);
       setClass(p, 'exposed', threat && guards === 0);
       setClass(p, 'safe', !threat && (tower !== null || !s.rich));

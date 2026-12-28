@@ -4,26 +4,28 @@ An incremental game with a medieval economy. Each site that you work is a site t
 
 **Play it: [incrementalages.bogach.es](https://incrementalages.bogach.es)** (in English and Spanish)
 
-![Squads defend the desert, and red signs warn of the next raid](docs/screenshots/raid.webp)
+![Squads hold two bridges in the north while the next raid arrives](docs/screenshots/raid.webp)
 
 Gather food, wood and gold. Advance through four ages. Place your banners before each raid arrives.
 Raise the Wonder of the land for its powers, and defeat the lord of war who leads the tenth raid.
 When the town falls, spend the Legacy that you earned in a permanent tree, and go further in the next run.
 
-- **Lands.** Five lands with their own map, rules, enemies, Wonder and boss. The steppe rides, the north freezes, and the desert has only two passes.
+- **Lands.** Five lands with their own map, rules, enemies, Wonder and boss. The valley is open on all sides, and the steppe has one long front. The north has a river with two bridges, and the desert is a canyon. In the last land, a ring of lava surrounds the castle.
 - **The Wonder.** Four stages. Each stage gives a power and calls the horde, and the last one brings the boss before his time.
 - **The march.** After a conquest, your decrees and your best troops go with you to the next land. The lands that you own send caravans.
 - **New Eras.** Conquer all the lands and start the world again. The crowns buy a king who fights, peoples with their own style, and more.
-- **Decrees.** After every second raid you pick one of three. There are 24, from common to epic.
-- **Feats.** 28 goals pay Legacy once and reward another way to play.
+- **Bosses.** Each boss has his own great attack, and red ground shows where it lands. Move your troops away, or rally on him to break it and stun him.
+- **Decrees.** After every second raid you pick one of three. There are 24, from common to epic. Nine pairs join into a legendary decree.
+- **Glory.** Each clean raid makes your troops stronger, and an early call counts double. A hit on the castle ends the streak.
+- **Feats.** 31 goals pay Legacy once and reward another way to play.
 
 | Title | Start of a run | Legacy tree |
 |---|---|---|
 | ![Title screen](docs/screenshots/title.webp) | ![Start of a run](docs/screenshots/start.webp) | ![Legacy tree](docs/screenshots/tree.webp) |
 
-| The five lands | The Great Khan |
-|---|---|
-| ![The five lands of the campaign](docs/screenshots/campaign.webp) | ![The Great Khan attacks the castle](docs/screenshots/boss.webp) |
+| The Great Khan prepares his attack | A legendary decree | The five lands |
+|---|---|---|
+| ![Red ground marks the attack of the Great Khan at night](docs/screenshots/boss.webp) | ![A decree that completes a legendary pair](docs/screenshots/decree.webp) | ![The five lands of the campaign](docs/screenshots/campaign.webp) |
 
 ## On a phone
 
@@ -61,7 +63,7 @@ Add `?seed=5` to the address to repeat the same run.
 
 - `src/sim`: the rules. It has no graphics, so the tests and the bot use it directly.
 - `src/sim/data.ts`: all the content and the balance numbers. Change the difficulty here.
-- `src/render`: the PixiJS scene. `pixels.ts` has the drawing tools and the palette. `sprites.ts`, `creatures.ts`, `wonder.ts`, `nature.ts` and `ground.ts` draw all the art in code.
+- `src/render`: the PixiJS scene. `pixels.ts` has the drawing tools and the palette. `sprites.ts`, `creatures.ts`, `buildings.ts`, `wonder.ts`, `nature.ts` and `ground.ts` draw all the art in code. `units.ts` moves the fighters, `crowd.ts` keeps them apart, and `light.ts` lights the night.
 - `src/ui`: HTML interface and screens. `frames.ts` draws the pixel frames that `style.css` uses.
 - `src/language.ts`: Spanish or English, from the browser or from the button in the title. Each text has both languages in one place.
 - `public/sw.js`: the offline copy. It asks the server first, so a new version arrives at the next visit.

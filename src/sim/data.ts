@@ -1,5 +1,6 @@
-import { seconds } from '../clock.ts';
+import { PACE, seconds } from '../clock.ts';
 import { t } from '../language.ts';
+import type { Point, Terrain } from './terrain.ts';
 
 // All the balance numbers and content live here. The rules in game.ts read them.
 
@@ -10,7 +11,7 @@ export const RESOURCES: Resource[] = ['food', 'wood', 'gold'];
 export const RESOURCE_NAME: Record<Resource, string> = { food: t('Comida', 'Food'), wood: t('Madera', 'Wood'), gold: t('Oro', 'Gold') };
 
 export const MAP = { w: 1280, h: 640 };
-export const TC = { x: 640, y: 300, hp: 300, range: 215, damage: 5, period: 0.9 };
+export const TC = { hp: 300, range: 215, damage: 5, period: 0.9 };
 
 export interface SiteDef {
   name: string;
@@ -27,9 +28,6 @@ export interface SiteDef {
 const near = (name: string, resource: Resource, x: number, y: number): SiteDef => ({ name, resource, x, y, carry: 3, slots: 4, rich: false, campCost: 35 });
 const far = (name: string, resource: Resource, x: number, y: number): SiteDef => ({ name, resource, x, y, carry: 7, slots: 7, rich: true, campCost: 80 });
 
-/** The Wonder stands behind the town center. No land has a site there. */
-export const WONDER_AT = { x: 640, y: 118 };
-
 export interface LandDef {
   id: 'valley' | 'steppe' | 'north' | 'desert' | 'horde';
   name: string;
@@ -37,6 +35,10 @@ export interface LandDef {
   about: string;
   /** What changes in the rules, in one or two sentences. */
   rule: string;
+  /** Where the castle stands. The Wonder stands behind it. */
+  town: Point;
+  /** What a walk has to go around. */
+  terrain?: Terrain;
   /** Always six: food, wood and gold near the town, and then three distant ones. */
   sites: SiteDef[];
   /** The enemies that only this land has, or that it mixes. */
@@ -49,7 +51,7 @@ export interface LandDef {
   /** How many enemies come, and how long the player waits between raids. */
   horde: number; pace: number;
   /** All the raids enter through these points. */
-  passes?: { x: number; y: number }[];
+  passes?: Point[];
   /** A storm slows everybody for a moment. */
   storms?: true;
   /** Riders come one age earlier. */
@@ -59,10 +61,17 @@ export interface LandDef {
   apply?: (m: Mods) => void;
 }
 
+/** The points of a closed river around a place. */
+const ring = (x: number, y: number, rx: number, ry: number): Point[] => Array.from({ length: 25 }, (_, i) => {
+  const a = (i % 24) / 12 * Math.PI;
+  return { x: x + Math.cos(a) * rx, y: y + Math.sin(a) * ry };
+});
+
 export const LANDS: LandDef[] = [
   {
     id: 'valley', name: t('El Valle', 'The Valley'), about: t('Tierra fértil y verde. Aquí empieza tu reino.', 'Green and fertile. Your kingdom starts here.'),
     rule: t('Sin reglas especiales.', 'No special rules.'), wonder: t('Catedral de los Reyes', 'Cathedral of Kings'),
+    town: { x: 640, y: 300 },
     sites: [
       near(t('Huerto', 'Wheat Field'), 'food', 455, 215), near(t('Arboleda', 'Grove'), 'wood', 640, 480), near(t('Filón', 'Gold Seam'), 'gold', 825, 215),
       far(t('Pradera fértil', 'Fertile Meadow'), 'food', 205, 455), far(t('Bosque antiguo', 'Ancient Forest'), 'wood', 1075, 455), far(t('Veta madre', 'Mother Lode'), 'gold', 205, 105),
@@ -71,41 +80,56 @@ export const LANDS: LandDef[] = [
   },
   {
     id: 'steppe', name: t('La Estepa', 'The Steppe'), about: t('Hierba dorada hasta el horizonte, y nada que frene a un caballo.', 'Golden grass to the horizon, and nothing to stop a horse.'),
-    rule: t('La horda viene a caballo y con arcos, y los asaltos llegan antes. Tus jinetes aparecen una edad antes y cuestan un 40% menos.', 'The horde rides, shoots, and raids more often. Your riders come one age earlier and cost 40% less.'), wonder: t('Gran Yurta de Oro', 'Great Golden Yurt'),
+    rule: t('Todos los asaltos llegan del este, a caballo y con arcos, y son más frecuentes. Tus jinetes aparecen una edad antes y cuestan un 40% menos.', 'Every raid comes from the east. The horde rides, shoots, and raids more often. Your riders come one age earlier and cost 40% less.'), wonder: t('Gran Yurta de Oro', 'Great Golden Yurt'),
+    town: { x: 290, y: 300 },
     sites: [
-      near(t('Mijo', 'Millet Field'), 'food', 450, 330), near(t('Saucedal', 'Willows'), 'wood', 830, 330), near(t('Arroyo dorado', 'Golden Brook'), 'gold', 640, 490),
-      far(t('Pastos altos', 'High Pasture'), 'food', 215, 140), far(t('Pinar del viento', 'Windy Pines'), 'wood', 1065, 140), far(t('Túmulo antiguo', 'Ancient Barrow'), 'gold', 215, 500),
+      near(t('Mijo', 'Millet Field'), 'food', 285, 490), near(t('Saucedal', 'Willows'), 'wood', 478, 205), near(t('Arroyo dorado', 'Golden Brook'), 'gold', 478, 395),
+      far(t('Pastos altos', 'High Pasture'), 'food', 730, 150), far(t('Pinar del viento', 'Windy Pines'), 'wood', 810, 460), far(t('Túmulo antiguo', 'Ancient Barrow'), 'gold', 1060, 280),
     ],
-    elites: ['bowrider'], boss: 'khatun', hp: 12, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
+    elites: ['bowrider'], boss: 'khatun', hp: 12, damage: 1.7, cost: 3, legacy: 2.1, horde: 1.2, pace: 0.85, horses: true, cavalry: 0.5,
+    passes: [{ x: MAP.w, y: 110 }, { x: MAP.w, y: 320 }, { x: MAP.w, y: 530 }],
   },
   {
     id: 'north', name: t('El Norte', 'The North'), about: t('Nieve, pinos y un mar que nunca trae buenas noticias.', 'Snow, pines, and a sea that never brings good news.'),
-    rule: t('Las ventiscas frenan a todos y paran el trabajo a medias. La comida rinde la mitad, y la madera el doble.', 'Blizzards slow everybody and halve the work. Food yields half, and wood yields double.'), wonder: t('Salón de los Antiguos', 'Hall of the Ancients'),
+    rule: t('Los asaltos llegan del oeste, y solo dos puentes cruzan el río helado. Las ventiscas frenan a todos. La comida rinde la mitad, y la madera el doble.', 'Raids come from the west, and only two bridges cross the frozen river. Blizzards slow everybody. Food yields half, and wood yields double.'), wonder: t('Salón de los Antiguos', 'Hall of the Ancients'),
+    town: { x: 930, y: 300 },
+    terrain: { river: [{ x: 590, y: -60 }, { x: 560, y: 100 }, { x: 560, y: 220 }, { x: 610, y: 320 }, { x: 560, y: 420 }, { x: 560, y: 540 }, { x: 590, y: 700 }], bridges: [{ x: 560, y: 160 }, { x: 560, y: 480 }] },
     sites: [
-      near(t('Centeno', 'Rye Field'), 'food', 480, 170), near(t('Abetal', 'Fir Grove'), 'wood', 800, 170), near(t('Vena helada', 'Frozen Vein'), 'gold', 640, 490),
-      far(t('Bosque negro', 'Black Forest'), 'wood', 180, 300), far(t('Mina de los enanos', 'Dwarven Mine'), 'gold', 1100, 300), far(t('Valle abrigado', 'Sheltered Vale'), 'food', 960, 500),
+      near(t('Centeno', 'Rye Field'), 'food', 760, 190), near(t('Abetal', 'Fir Grove'), 'wood', 800, 465), near(t('Vena helada', 'Frozen Vein'), 'gold', 1070, 455),
+      far(t('Bosque negro', 'Black Forest'), 'wood', 300, 150), far(t('Mina de los enanos', 'Dwarven Mine'), 'gold', 260, 470), far(t('Valle abrigado', 'Sheltered Vale'), 'food', 1125, 215),
     ],
     elites: ['berserker'], boss: 'jarl', hp: 48, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
+    passes: [{ x: 0, y: 120 }, { x: 0, y: 320 }, { x: 0, y: 520 }],
     apply: (m) => { m.foodYield *= 0.5; m.woodYield *= 2; },
   },
   {
-    id: 'desert', name: t('El Desierto', 'The Desert'), about: t('Arena, oro y dos pasos entre las rocas.', 'Sand, gold, and two passes through the rocks.'),
-    rule: t('Todos los asaltos entran por el paso del oeste o por el del este, con muchos más enemigos. El oro rinde un 50% más.', 'Every raid enters through the west pass or the east pass, with many more enemies. Gold yields 50% more.'), wonder: t('Cúpula del Sol', 'Dome of the Sun'),
+    id: 'desert', name: t('El Desierto', 'The Desert'), about: t('Arena, oro y un cañón entre las rocas.', 'Sand, gold, and a canyon through the rocks.'),
+    rule: t('Tu castillo está en medio de un cañón. Los asaltos entran por sus dos bocas, con muchos más enemigos. El oro rinde un 50% más.', 'Your castle stands in the middle of a canyon. Raids enter through both ends, with many more enemies. Gold yields 50% more.'), wonder: t('Cúpula del Sol', 'Dome of the Sun'),
+    town: { x: 640, y: 300 },
+    terrain: {
+      cliffs: [{ x: -80, y: -80, w: 460, h: 260 }, { x: -80, y: 440, w: 460, h: 280 }, { x: 890, y: -80, w: 470, h: 260 }, { x: 890, y: 440, w: 470, h: 280 }],
+      turns: [{ x: 398, y: 198 }, { x: 398, y: 422 }, { x: 872, y: 198 }, { x: 872, y: 422 }],
+    },
     sites: [
-      near(t('Palmeral', 'Date Palms'), 'food', 500, 445), near(t('Acacias', 'Acacias'), 'wood', 780, 445), near(t('Pozo de oro', 'Gold Pit'), 'gold', 455, 200),
-      far(t('Oasis', 'Oasis'), 'food', 205, 130), far(t('Minas del rey', "King's Mines"), 'gold', 1075, 130), far(t('Cedros', 'Cedars'), 'wood', 1075, 490),
+      near(t('Palmeral', 'Date Palms'), 'food', 500, 470), near(t('Acacias', 'Acacias'), 'wood', 780, 470), near(t('Pozo de oro', 'Gold Pit'), 'gold', 480, 165),
+      far(t('Oasis', 'Oasis'), 'food', 230, 290), far(t('Minas del rey', "King's Mines"), 'gold', 1150, 290), far(t('Cedros', 'Cedars'), 'wood', 950, 290),
     ],
-    elites: ['elephant'], boss: 'sultan', hp: 210, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
+    elites: ['elephant'], boss: 'sultan', hp: 210, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 300 }, { x: MAP.w, y: 300 }], cavalry: 0.15,
     apply: (m) => { m.goldYield *= 1.5; },
   },
   {
     id: 'horde', name: t('El Corazón de la Horda', 'Heart of the Horde'), about: t('Ceniza, hogueras y la tienda del Gran Kan.', 'Ash, bonfires, and the tent of the Great Khan.'),
-    rule: t('Vienen todos los pueblos que ya venciste. El Gran Kan se levanta una vez después de caer.', 'All the peoples that you defeated come here. The Great Khan rises once after he falls.'), wonder: t('Trono del Mundo', 'Throne of the World'),
+    rule: t('Un foso de lava con tres puentes rodea tu castillo. Vienen todos los pueblos que ya venciste. El Gran Kan se levanta una vez después de caer.', 'A moat of lava with three bridges surrounds your castle. All the peoples that you defeated come here. The Great Khan rises once after he falls.'), wonder: t('Trono del Mundo', 'Throne of the World'),
+    town: { x: 640, y: 300 },
+    terrain: {
+      river: ring(640, 300, 330, 235), bridges: [{ x: 310, y: 300 }, { x: 970, y: 300 }, { x: 740, y: 524 }],
+      turns: [{ x: 290, y: 50 }, { x: 990, y: 50 }, { x: 290, y: 560 }, { x: 990, y: 560 }],
+    },
     sites: [
-      near(t('Campo quemado', 'Burnt Field'), 'food', 825, 385), near(t('Troncos negros', 'Black Trunks'), 'wood', 455, 385), near(t('Ascuas de oro', 'Golden Embers'), 'gold', 640, 495),
-      far(t('Granero del Kan', "Khan's Granary"), 'food', 205, 170), far(t('Empalizada', 'Palisade'), 'wood', 1075, 170), far(t('Tesoro de la Horda', 'Hoard of the Horde'), 'gold', 1050, 500),
+      near(t('Campo quemado', 'Burnt Field'), 'food', 825, 190), near(t('Troncos negros', 'Black Trunks'), 'wood', 455, 190), near(t('Ascuas de oro', 'Golden Embers'), 'gold', 535, 445),
+      far(t('Granero del Kan', "Khan's Granary"), 'food', 150, 150), far(t('Empalizada', 'Palisade'), 'wood', 1130, 165), far(t('Tesoro de la Horda', 'Hoard of the Horde'), 'gold', 1110, 490),
     ],
-    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 1400, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
+    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 1050, damage: 6.2, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
   },
 ];
 
@@ -142,6 +166,12 @@ export const FIGHTERS: Record<FighterKind, Pick<TroopDef, 'hp' | 'damage' | 'per
 export const TROOP_AGE = 1.3;
 /** Troops fight what comes this near to their banner. Riders use it around the place under attack. */
 export const BANNER_RANGE = 210;
+/** Soldiers who stand near a banner that does not move form a wall of shields. */
+export const WALL = { after: 3, radius: 95, harm: 0.75 };
+/** After an order the squad obeys first, for this time, and it fights later. */
+export const OBEY = 2.5;
+/** Each raid that breaks no building and does not touch the castle adds glory. A raid that the player calls this early adds twice as much. */
+export const GLORY = { each: 0.05, max: 8, daring: 8 };
 export const CAMP = { hp: 90 };
 export const TOWER = { hp: 130, damage: 7, period: 0.75, range: 155, cost: 50, costGrowth: 1.9, damageGrowth: 1.7, maxLevel: 3 };
 
@@ -167,11 +197,11 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   bowrider: { hp: 44, damage: 7, period: 1.1, speed: 105, range: 125, gold: 6 },
   berserker: { hp: 85, damage: 15, period: 0.6, speed: 92, range: 24, gold: 8 },
   elephant: { hp: 420, damage: 24, period: 1.5, speed: 38, range: 40, gold: 25, splash: 60 },
-  khan: { hp: 5000, damage: 26, period: 1, speed: 34, range: 40, gold: 100, boss: true, splash: 40 },
-  khatun: { hp: 1300, damage: 20, period: 0.6, speed: 60, range: 150, gold: 100, boss: true },
-  jarl: { hp: 1700, damage: 40, period: 0.9, speed: 44, range: 40, gold: 100, boss: true, splash: 55 },
-  sultan: { hp: 2600, damage: 45, period: 1.4, speed: 30, range: 50, gold: 100, boss: true, splash: 80 },
-  greatkhan: { hp: 2200, damage: 40, period: 0.8, speed: 42, range: 44, gold: 100, boss: true, splash: 60, lives: 2 },
+  khan: { hp: 5800, damage: 26, period: 1, speed: 34, range: 40, gold: 100, boss: true, splash: 40 },
+  khatun: { hp: 1550, damage: 20, period: 0.6, speed: 60, range: 150, gold: 100, boss: true },
+  jarl: { hp: 2000, damage: 40, period: 0.9, speed: 44, range: 40, gold: 100, boss: true, splash: 55 },
+  sultan: { hp: 3100, damage: 45, period: 1.4, speed: 30, range: 50, gold: 100, boss: true, splash: 80 },
+  greatkhan: { hp: 2600, damage: 40, period: 0.8, speed: 42, range: 44, gold: 100, boss: true, splash: 60, lives: 2 },
 };
 /** The names of the bosses, as a sentence uses them. */
 export const BOSS_NAME: Partial<Record<EnemyKind, string>> = {
@@ -187,12 +217,28 @@ export const CASTLE_AGE = 1.5;
 export const BOSS_CALLS = [0.7, 0.4];
 /** The battle with a boss gets fiercer: in this time his blows, and the blows that he takes, grow by one more part. It never ends in a draw. */
 export const BOSS_FURY = 30;
+/** The great attack of a boss. He stands still while he prepares it, and red ground shows where it lands. */
+export type BossSkill = 'sweep' | 'volley' | 'leap' | 'stampede';
+/** `r` is the radius of the red ground. A volley marks some circles, and a stampede marks a lane. */
+export const SKILL: Record<BossSkill, { warn: number; r: number; spots: number; far: number }> = {
+  sweep: { warn: 2.4, r: 120, spots: 1, far: 0 },
+  volley: { warn: 2.4, r: 84, spots: 3, far: 430 },
+  leap: { warn: 2.2, r: 105, spots: 1, far: 430 },
+  stampede: { warn: 2.6, r: 58, spots: 1, far: 380 },
+};
+export const SKILL_NAME: Record<BossSkill, string> = { sweep: t('Tajo circular', 'Circle slash'), volley: t('Lluvia de flechas', 'Rain of arrows'), leap: t('Gran salto', 'Great leap'), stampede: t('Estampida', 'Stampede') };
+/** What each boss can do, one list for each of his lives. */
+export const BOSS_SKILLS: Partial<Record<EnemyKind, BossSkill[][]>> = {
+  khan: [['sweep']], khatun: [['volley']], jarl: [['leap']], sultan: [['stampede']], greatkhan: [['sweep', 'volley'], ['leap', 'stampede']],
+};
+/** `harm` is the part of its health that a troop loses on the red ground. A Rally on the boss breaks the attack: he is stunned, and each blow hurts him more. */
+export const BOSS_SKILL = { first: 8, every: 13, harm: 0.6, tough: 0.3, stun: 4.5, weak: 1.6 };
 /** Each troop beside a ram takes this part of its speed and of its blows, down to the least. A large army stops it. */
 export const RAM_HOLD = { radius: 48, each: 0.14, least: 0.1 };
 /** Towers and the town center do little to rams. */
 export const ARROW_VS_RAM = 0.3;
 
-export const WAVES = { first: 32, interval: 26, easy: 6, hpGrowth: 1.4, lateGrowth: 1.72, damageGrowth: 1.16, largest: 70 };
+export const WAVES = { first: 32, interval: 26, easy: 6, hpGrowth: 1.4, lateGrowth: 1.76, damageGrowth: 1.16, largest: 70 };
 /** The first raids teach. After them the horde grows faster than a town can, so the player has to finish the Wonder in time. */
 export const waveHp = (n: number) => WAVES.hpGrowth ** (Math.min(n, WAVES.easy) - 1) * WAVES.lateGrowth ** Math.max(0, n - WAVES.easy);
 
@@ -294,6 +340,21 @@ export interface Mods {
   healOnKill: number;
   /** Part of the damage that an arrow of a tower or the castle does around its target. */
   arrowSplash: number;
+  // Set by the unions of two decrees.
+  /** The same for the arrows of the archers. */
+  archerSplash: number;
+  /** How far the blows of the riders reach around their target. */
+  riderSplash: number;
+  /** The Rally heals this part of the health of the troops, and it stuns the enemies of the circle. */
+  warCry: number;
+  /** Each troop rises once after it falls. */
+  immortal: boolean;
+  /** The camps shoot like towers. */
+  campArrows: boolean;
+  /** Seconds of frenzy after each cleared raid. */
+  feast: number;
+  /** How much faster the towers and the castle shoot. */
+  towerRate: number;
   // Set by the land and the era.
   enemyHp: number;
   enemyDamage: number;
@@ -360,6 +421,13 @@ export const baseMods = (): Mods => ({
   interest: 0,
   healOnKill: 0,
   arrowSplash: 0,
+  archerSplash: 0,
+  riderSplash: 0,
+  warCry: 0,
+  immortal: false,
+  campArrows: false,
+  feast: 0,
+  towerRate: 1,
   enemyHp: 1,
   enemyDamage: 1,
   bigCost: 1,
@@ -402,6 +470,9 @@ export interface AgeDef {
 
 const SOLDIER_INTERVAL = 14;
 
+/** One more source of free soldiers. The sources add up, in any order. */
+const recruit = (m: Mods, every: number): void => { m.freeSoldierEvery = 1 / ((m.freeSoldierEvery > 0 ? 1 / m.freeSoldierEvery : 0) + 1 / every); };
+
 /** Age 0 is the start. AGES[i] is what the player gets when moving from age i to i + 1. */
 export const START_AGE = t('Alta Edad Media', 'Dark Age');
 export const AGES: AgeDef[] = [
@@ -411,7 +482,7 @@ export const AGES: AgeDef[] = [
     bonus: 5,
     landmarks: [
       { name: t('Gran Mercado', 'Great Market'), icon: 'coin', desc: t('Cada entrega de comida o madera da también un 30% en oro.', 'Each delivery of food or wood also pays 30% of it in gold.'), apply: (m) => { m.goldShare = 0.3; } },
-      { name: t('Casa de Armas', 'House of Arms'), icon: 'soldier', desc: t(`Llega un soldado gratis cada ${seconds(SOLDIER_INTERVAL)} segundos.`, `A free soldier arrives every ${seconds(SOLDIER_INTERVAL)} seconds.`), apply: (m) => { m.freeSoldierEvery = SOLDIER_INTERVAL; } },
+      { name: t('Casa de Armas', 'House of Arms'), icon: 'soldier', desc: t(`Llega un soldado gratis cada ${seconds(SOLDIER_INTERVAL)} segundos.`, `A free soldier arrives every ${seconds(SOLDIER_INTERVAL)} seconds.`), apply: (m) => recruit(m, SOLDIER_INTERVAL) },
     ],
   },
   {
@@ -491,6 +562,24 @@ export const DECREES: Decree[] = [
   { id: 'reckless', name: t('Carga temeraria', 'Reckless Charge'), icon: 'sword', rarity: 'epic', about: 'war', max: 1, desc: t('Las tropas hacen el doble de daño y pierden un 30% de vida.', 'Troops deal double damage and lose 30% of their health.'), apply: (m) => { m.troopDamage *= 2; m.troopHp *= 0.7; } },
   { id: 'pact', name: t('Pacto con la historia', 'Pact with History'), icon: 'book', rarity: 'epic', about: 'work', max: 1, desc: t('Ganas un 50% más de Legado. Los próximos enemigos tienen un 20% más de vida.', 'Earn 50% more Legacy. New enemies have 20% more health.'), apply: (m) => { m.legacy *= 1.5; m.enemyHp *= 1.2; } },
 ];
+
+/** Two decrees that make a legendary one together. The player gets it at once, and it goes on to the next lands. */
+export interface Union { id: string; name: string; icon: string; desc: string; pair: [string, string]; apply: (m: Mods) => void }
+/** A decree that completes a union comes this many times more often. */
+export const UNION_PULL = 3;
+export const UNIONS: Union[] = [
+  { id: 'plenty', name: t('Cuerno de la abundancia', 'Horn of Plenty'), icon: 'food', pair: ['harvest', 'timber'], desc: t('Los aldeanos traen un 30% más de todo.', 'Villagers bring 30% more of everything.'), apply: (m) => { m.carry *= 1.3; } },
+  { id: 'warcry', name: t('Grito de guerra', 'War Cry'), icon: 'horn', pair: ['drill', 'horns'], desc: t('La Arenga cura la mitad de la vida a las tropas del círculo y aturde a sus enemigos.', 'The Rally heals half the health of the troops in the circle and stuns the enemies there.'), apply: (m) => { m.warCry = 0.5; } },
+  { id: 'firerain', name: t('Lluvia de fuego', 'Rain of Fire'), icon: 'frenzy', pair: ['longbow', 'fire'], desc: t('Las flechas de los arqueros también arden y queman a los enemigos de alrededor.', 'The arrows of your archers burn too, and they hurt all the enemies nearby.'), apply: (m) => { m.archerSplash = 0.6; } },
+  { id: 'thunder', name: t('Carga del trueno', 'Thunder Charge'), icon: 'rider', pair: ['lances', 'roads'], desc: t('Los golpes de los jinetes sacuden a todos los enemigos de alrededor.', 'The blows of your riders strike all the enemies around the target.'), apply: (m) => { m.riderSplash = 60; } },
+  { id: 'immortals', name: t('Los Inmortales', 'The Immortals'), icon: 'phoenix', pair: ['mail', 'blood'], desc: t('Cada tropa que cae se levanta una vez, con media vida.', 'Each troop that falls rises once, with half its health.'), apply: (m) => { m.immortal = true; } },
+  { id: 'eyes', name: t('Ojos de la frontera', 'Eyes of the Frontier'), icon: 'camp', pair: ['frontier', 'bolts'], desc: t('Los campamentos disparan flechas, como una torre.', 'Your camps shoot arrows, like a tower.'), apply: (m) => { m.campArrows = true; } },
+  { id: 'golden', name: t('Edad de oro', 'Golden Age'), icon: 'coin', pair: ['veins', 'treasury'], desc: t('Cada asalto superado trae 8 segundos de Frenesí.', 'Each raid you clear brings 8 seconds of Frenzy.'), apply: (m) => { m.feast = 8 * PACE; } },
+  { id: 'people', name: t('El pueblo en armas', 'People in Arms'), icon: 'soldier', pair: ['levy', 'conscription'], desc: t('Llega un soldado gratis cada 10 segundos.', 'A free soldier arrives every 10 seconds.'), apply: (m) => recruit(m, 10 * PACE) },
+  { id: 'bastion', name: t('Bastión eterno', 'Eternal Bastion'), icon: 'wall', pair: ['masons', 'repair'], desc: t('El castillo y las torres disparan un 60% más rápido.', 'The castle and the towers shoot 60% faster.'), apply: (m) => { m.towerRate = 1.6; } },
+];
+/** The unions that a decree belongs to. */
+export const unionsOf = (id: string): Union[] => UNIONS.filter((u) => u.pair.includes(id));
 
 export interface TreeNode {
   id: string;

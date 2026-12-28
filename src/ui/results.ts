@@ -2,7 +2,7 @@ import './results.css';
 import { t } from '../language.ts';
 import { seconds } from '../clock.ts';
 import { icon } from '../render/sprites.ts';
-import { BOSS_NAME, ENEMY, LANDS, RESOURCES, STAGES, TC, TREE, TROOP_KINDS, TROOPS, WONDER, type TroopKind } from '../sim/data.ts';
+import { BOSS_NAME, ENEMY, LANDS, RESOURCES, STAGES, TREE, TROOP_KINDS, TROOPS, WONDER, type TroopKind } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
 import { canBuy, canStartEra, isUnlocked, nextCost, type Meta } from '../sim/meta.ts';
@@ -42,7 +42,7 @@ function lesson(g: Game): string {
     const boss = g.enemies.find((e) => ENEMY[e.kind].boss);
     return boss ? t(`${capital(who)} resistió con un ${percent(boss.hp / boss.maxHp)} de su vida${boss.lives > 1 ? ', y aún podía levantarse' : ''}.`, `${who} held on with ${percent(boss.hp / boss.maxHp)} health${boss.lives > 1 ? ', and could still rise again' : ''}.`) : '';
   }
-  const near = g.enemies.filter((e) => Math.hypot(e.x - TC.x, e.y - TC.y) < 200), answer = near.filter((e) => e.wave === 0).length;
+  const near = g.enemies.filter((e) => Math.hypot(e.x - g.town.x, e.y - g.town.y) < 200), answer = near.filter((e) => e.wave === 0).length;
   if (answer > 0 && answer * 2 >= near.length) return t('La horda responde a cada fase de la Maravilla. Prepara el ejército antes de pagar la siguiente.', 'The horde answers to each stage of the Wonder. Prepare your army before you pay for the next one.');
   if (left > 0 && left < WONDER.time / 2) {
     const n = Math.ceil(seconds(left)), { name } = STAGES[stage];
@@ -52,7 +52,7 @@ function lesson(g: Game): string {
     const part = nextPart(g), price = part < 0.2 ? '' : t(` Tenías el ${percent(part)} del precio.`, ` You had ${percent(part)} of the price.`);
     return t('A la Maravilla le faltaba una sola fase.', 'The Wonder was one stage away.') + price;
   }
-  const rams = g.enemies.filter((e) => ENEMY[e.kind].siege && Math.hypot(e.x - TC.x, e.y - TC.y) < 130).length;
+  const rams = g.enemies.filter((e) => ENEMY[e.kind].siege && Math.hypot(e.x - g.town.x, e.y - g.town.y) < 130).length;
   if (rams > 0) return t(`${rams === 1 ? 'Un ariete echó' : `${rams} arietes echaron`} abajo el castillo. Las tropas que los rodean los frenan: ponles delante un estandarte.`, `${rams === 1 ? 'A ram' : `${rams} rams`} broke the castle. The troops around them hold them back, so put a banner in their way.`);
   const [kind, spare] = TROOP_KINDS.filter((k) => g.unlocked(k)).map((k) => [k, affordable(g, k)] as const).reduce((a, b) => (b[1] > a[1] ? b : a));
   const troops = `${TROOPS[kind].name.toLowerCase()}s`;

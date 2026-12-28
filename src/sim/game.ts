@@ -1,24 +1,36 @@
 import {
-  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BATCH, BOSS_CALLS, BOSS_FURY, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, isDecreeWave, isWarlordWave, KING, LANDS, LAST_RAID, MAP, RAID_LEGACY, RAM_HOLD, RALLY, RARITY, RESOURCES, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, VILLAGER, waveHp, WAVES, WONDER, WONDER_AT,
-  type Cost, type Decree, type EnemyKind, type FighterKind, type Gift, type LandDef, type Mods, type Resource, type SiteDef, type TroopKind, type WaveKind,
+  AGES, baseMods, ARROW_VS_RAM, BANNER_RANGE, BATCH, BOSS_CALLS, BOSS_FURY, BOSS_SKILL, BOSS_SKILLS, CAMP, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CONQUEST, DECREES, ENEMY, FIGHTERS, FORGE, GIFT, GLORY, isDecreeWave, isWarlordWave, KING, LANDS, LAST_RAID, MAP, OBEY, RAID_LEGACY, RAM_HOLD, RALLY, RARITY, RESOURCES, SKILL, STAGES, STORM, TC, TOOLS, TOWER, TROOP_AGE, TROOP_KINDS, TROOPS, UNION_PULL, UNIONS, unionsOf, VILLAGER, WALL, waveHp, WAVES, WONDER,
+  type BossSkill, type Cost, type Decree, type EnemyKind, type FighterKind, type Gift, type LandDef, type Mods, type Resource, type SiteDef, type TroopKind, type Union, type WaveKind,
 } from './data.ts';
 import { random, RNG_STEP } from './rng.ts';
+import { Paths, type Point } from './terrain.ts';
+
+export type { Point };
 
 export const STEP = 1 / 60;
-
-export interface Point { x: number; y: number }
 
 export interface Villager extends Point {
   id: number; hp: number; site: number; carry: number; resource: Resource;
   phase: 'go' | 'gather' | 'return'; timer: number; hidden: boolean; angle: number;
 }
 /** `squad` is the banner that the troop follows. Riders and the king have none (-1). */
-export interface Troop extends Point { id: number; kind: FighterKind; squad: number; hp: number; maxHp: number; timer: number; hit: number }
+export interface Troop extends Point { id: number; kind: FighterKind; squad: number; hp: number; maxHp: number; timer: number; hit: number;
+  /** An immortal troop rises only once. */
+  risen?: true;
+}
 export interface Enemy extends Point {
   id: number; kind: EnemyKind; hp: number; maxHp: number; damage: number; target: number; wave: number; timer: number; hit: number;
   /** How many times a boss called for help, and how many times it can still rise. */
   calls: number; lives: number;
+  /** Seconds that it cannot move or fight. */
+  stun: number;
+  /** Seconds until the next great attack of a boss, and how many he made. */
+  skillIn: number; skills: number;
 }
+/** Red ground, from one point to the other. A circle has the same point twice. */
+export interface Zone extends Point { tx: number; ty: number; r: number }
+/** The great attack that the boss prepares now. */
+export interface Strike { skill: BossSkill; zones: Zone[]; left: number; total: number }
 export interface Building { hp: number; maxHp: number; level: number; timer: number; safe: number }
 export interface SiteState { camp: Building | null; tower: Building | null }
 export interface WaveGroup extends Point { target: number; units: Record<EnemyKind, number> }
@@ -45,6 +57,13 @@ export type GameEvent =
   /** The horde answers to the Wonder with an extra raid. */
   | { type: 'answer' }
   | { type: 'boss' | 'bossCalls' | 'bossRises'; x: number; y: number; who: EnemyKind }
+  | { type: 'bossAims' | 'bossBroken'; x: number; y: number; who: EnemyKind; skill: BossSkill }
+  /** The attack lands. The boss goes from the first point to the second one. */
+  | { type: 'bossStrikes'; x: number; y: number; tx: number; ty: number; skill: BossSkill; zones: Zone[]; harmed: number }
+  | { type: 'risen'; x: number; y: number }
+  | { type: 'union'; id: string }
+  /** `n` is the glory now. Zero after a glory that is lost. */
+  | { type: 'glory'; n: number }
   | { type: 'storm'; on: boolean }
   | { type: 'wave'; n: number }
   | { type: 'cleared'; n: number; legacy: number };
@@ -69,6 +88,10 @@ function nearest<T extends Point & { hp?: number }>(from: Point, list: readonly 
   }
   return best;
 }
+export function inZone(p: Point, { x, y, tx, ty, r }: Zone): boolean {
+  const dx = tx - x, dy = ty - y, k = Math.max(0, Math.min(1, ((p.x - x) * dx + (p.y - y) * dy) / (dx * dx + dy * dy || 1)));
+  return (p.x - x - dx * k) ** 2 + (p.y - y - dy * k) ** 2 < r * r;
+}
 const within = (a: Point, b: Point, range: number) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < range * range;
 const visible = (v: Villager) => !v.hidden;
 
@@ -83,22 +106,34 @@ function moveTo(u: Point, to: Point, step: number, stop = 1): boolean {
 }
 
 /** Where the things of each land stand. */
-export interface Places { sites: SiteDef[]; camps: Point[]; towers: Point[] }
+export interface Places { town: Point; wonder: Point; sites: SiteDef[]; camps: Point[]; towers: Point[]; paths: Paths }
 /** One entry for each land, in the order of LANDS. */
-export const PLACES: Places[] = LANDS.map(({ sites }) => ({
-  sites,
+export const PLACES: Places[] = LANDS.map(({ town, terrain, sites }) => ({
+  town, sites,
+  wonder: { x: town.x, y: town.y - 182 },
+  paths: new Paths(terrain),
   // The camp stands on the side of the town center.
   camps: sites.map((s) => {
-    const d = dist(s, TC);
-    return { x: s.x + ((TC.x - s.x) / d) * 50, y: s.y + ((TC.y - s.y) / d) * 50 };
+    const d = dist(s, town);
+    return { x: s.x + ((town.x - s.x) / d) * 50, y: s.y + ((town.y - s.y) / d) * 50 };
   }),
   // The tower stands on the outer side, and never below the site, where its panel is.
-  towers: sites.map((s) => ({ x: s.x + (s.x < TC.x ? -62 : 62), y: s.y - 4 })),
+  towers: sites.map((s) => ({ x: s.x + (s.x < town.x ? -62 : 62), y: s.y - 4 })),
 }));
 /** How near a villager comes to the camp or to the town to deliver. */
 const CAMP_STOP = 12, TC_STOP = 34;
 /** The place where a villager works, on an ellipse around the centre of the site. */
 const workSpot = (site: Point, angle: number): Point => ({ x: site.x + Math.cos(angle) * 26, y: site.y + Math.sin(angle) * 20 });
+/** The walks from the sides of a site to its camp or to the castle. The ground never changes, so each one is measured once. */
+const trips = new Map<string, number[]>();
+function tripsOf(land: number, site: number, camp: boolean): number[] {
+  const key = `${land},${site},${camp}`, known = trips.get(key);
+  if (known) return known;
+  const { paths, camps, sites, town } = PLACES[land], sides = 8;
+  const all = Array.from({ length: sides }, (_, i) => Math.max(0, paths.length(workSpot(sites[site], (i / sides) * Math.PI * 2), camp ? camps[site] : town) - (camp ? CAMP_STOP : TC_STOP)));
+  trips.set(key, all);
+  return all;
+}
 /** An enemy this near to the castle calls the squads that have nothing to do. */
 const CASTLE_ALARM = 270;
 /** A boss this near to the castle hits it with every blow. */
@@ -107,10 +142,10 @@ const NOBODY = Object.fromEntries(Object.keys(ENEMY).map((kind) => [kind, 0])) a
 /** A banner this near to a place defends it. */
 const COVER = 150;
 /** Where a new banner waits, beside the town center. */
-const BANNER_HOME: Point[] = [[0, 85], [-75, 80], [75, 80], [0, -120]].map(([x, y]) => ({ x: TC.x + x, y: TC.y + y }));
+const BANNER_HOME = [[0, 85], [-75, 80], [75, 80], [0, -120]];
 
 /** The build that wrote a saved run. A change in the shape of Game needs a new number. */
-export const SAVED_RUN = 2;
+export const SAVED_RUN = 3;
 
 /** True when the saved value has all the fields of the sample, with numbers where the sample has numbers. */
 function sameShape(sample: unknown, saved: unknown): boolean {
@@ -131,7 +166,9 @@ export class Game {
   sites: SiteState[] = LANDS[0].sites.map(() => ({ camp: null, tower: null }));
   tc = { hp: 0, maxHp: 0, timer: 0 };
   /** The army splits into equal squads, one for each banner. Each age gives one banner more. */
-  banners: Point[] = [{ ...BANNER_HOME[0] }];
+  banners: Point[] = [];
+  /** Seconds since each banner moved for the last time. */
+  held: number[] = [];
   gatherSite = 0;
   age = 0;
   /** The age-up is paid and the player has to pick a landmark. The clock stops. */
@@ -142,6 +179,8 @@ export class Game {
   offer: string[] | null = null;
   /** How many times the player took each decree. */
   decrees: Record<string, number> = {};
+  /** The unions that the decrees complete. */
+  unions: string[] = [];
   tools = 0;
   forge = 0;
   next: Wave;
@@ -152,6 +191,11 @@ export class Game {
   tcHits = 0;
   chests = 0;
   calls = 0;
+  /** How many great attacks the player broke. */
+  breaks = 0;
+  /** Raids in a row with no harm to the town. */
+  glory = 0;
+  strike: Strike | null = null;
   rally = { x: 0, y: 0, left: 0, cooldown: 0 };
   frenzy = 0;
   chest: Chest | null = null;
@@ -185,8 +229,11 @@ export class Game {
   private boltIn = 0;
   /** The part of the castle that the enemies can take now. */
   private breach = CASTLE_HIT;
-  private kingAt: Point = { x: TC.x, y: TC.y + 70 };
+  private kingAt: Point;
   private waveLeft: Record<number, number> = {};
+  /** The glory that each raid on the map can still give. */
+  private clean: Record<number, number> = {};
+  private daring = false;
 
   constructor(mods: Mods, records: Records, seed: number, land = 0, march?: March) {
     this.mods = mods;
@@ -198,9 +245,12 @@ export class Game {
       this.decrees[id] = n;
       for (let i = 0; i < n; i++) DECREES.find((d) => d.id === id)?.apply?.(mods);
     }
+    for (const u of this.newUnions()) { u.apply(mods); this.unions.push(u.id); }
     this.autoTrain = mods.autoTrain;
     this.autoForge = mods.autoForge;
     this.autoArmy = mods.autoArmy;
+    this.addBanner();
+    this.kingAt = { x: this.town.x, y: this.town.y + 70 };
     this.tc.hp = this.tc.maxHp = TC.hp * mods.tcHp;
     this.stock.food += mods.startStock;
     this.stock.wood += mods.startStock;
@@ -218,6 +268,8 @@ export class Game {
   }
 
   get place(): LandDef { return LANDS[this.land]; }
+  /** Where the castle stands. */
+  get town(): Point { return PLACES[this.land].town; }
   /** The six sites of this land, with their positions and names. */
   get map(): SiteDef[] { return PLACES[this.land].sites; }
 
@@ -368,7 +420,7 @@ export class Game {
     this.tc.hp = this.tc.maxHp;
     this.freeSoldierIn = this.mods.freeSoldierEvery;
     for (const t of this.troops) { t.maxHp *= TROOP_AGE; t.hp = t.maxHp; }
-    this.banners.push({ ...BANNER_HOME[this.banners.length] });
+    this.addBanner();
     this.balanceSquads();
     if (this.age > this.records.bestAge) {
       this.records.bestAge = this.age;
@@ -387,9 +439,18 @@ export class Game {
     if (decree.apply) this.change(decree.apply);
     if (decree.gift) this.give(decree.gift);
     this.events.push({ type: 'decree' });
+    for (const u of this.newUnions()) {
+      this.change(u.apply);
+      this.unions.push(u.id);
+      this.events.push({ type: 'union', id: u.id });
+    }
     this.offerDecrees();
     return true;
   }
+
+  private newUnions(): Union[] { return UNIONS.filter((u) => !this.unions.includes(u.id) && u.pair.every((id) => this.decrees[id] > 0)); }
+  /** The union that this decree completes now, if there is one. */
+  completes(id: string): Union | undefined { return unionsOf(id).find((u) => !this.decrees[id] && u.pair.every((it) => it === id || this.decrees[it] > 0)); }
 
   /** Changes the three decrees of the offer for other ones. */
   reroll(): boolean {
@@ -412,10 +473,11 @@ export class Game {
 
   private drawDecrees(except: string[], count = 3, about?: Decree['about']): string[] {
     const free = (d: Decree) => (this.decrees[d.id] ?? 0) < d.max && this.age >= (d.age ?? 0);
+    const weight = (d: Decree) => RARITY[d.rarity].weight * (this.completes(d.id) ? UNION_PULL : 1);
     const pool = DECREES.filter((d) => free(d) && !except.includes(d.id) && (!about || d.about === about)), drawn: string[] = [];
     while (drawn.length < count && pool.length > 0) {
-      let roll = this.rng() * pool.reduce((sum, d) => sum + RARITY[d.rarity].weight, 0);
-      const at = pool.findIndex((d) => (roll -= RARITY[d.rarity].weight) <= 0);
+      let roll = this.rng() * pool.reduce((sum, d) => sum + weight(d), 0);
+      const at = pool.findIndex((d) => (roll -= weight(d)) <= 0);
       drawn.push(pool.splice(at, 1)[0].id);
     }
     return drawn;
@@ -483,8 +545,14 @@ export class Game {
   }
 
   moveBanner(i: number, p: Point): void {
-    this.banners[i] = { x: Math.min(MAP.w - 20, Math.max(20, p.x)), y: Math.min(MAP.h - 20, Math.max(20, p.y)) };
+    const to = { x: Math.min(MAP.w - 20, Math.max(20, p.x)), y: Math.min(MAP.h - 20, Math.max(20, p.y)) };
+    // A small correction does not break the wall of shields.
+    if (dist(this.banners[i], to) > 30) this.held[i] = 0;
+    this.banners[i] = to;
   }
+
+  /** The squad stands around its banner, and the soldiers lift their shields. */
+  walled(i: number): boolean { return this.held[i] >= WALL.after; }
 
   /** Sends the banner that is most free to this point. Returns its index. */
   order(p: Point): number {
@@ -502,9 +570,12 @@ export class Game {
     return this.banners.findLastIndex((b) => p.x > b.x - 10 && p.x < b.x + 48 && p.y > b.y - 74 && p.y < b.y + 12);
   }
 
-  /** How many troops wait near the site. */
-  guards(site: number): number {
-    return this.banners.reduce((n, b, i) => n + (dist(b, this.map[site]) < COVER ? this.squadSize(i) : 0), 0);
+  /** How many troops of a banner beside the site are there, and how many still walk to it. */
+  guards(site: number): { ready: number; coming: number } {
+    const at = this.map[site], near = this.banners.map((b) => dist(b, at) < COVER);
+    let ready = 0, coming = 0;
+    for (const t of this.troops) if (near[t.squad]) { if (within(t, this.banners[t.squad], COVER)) ready++; else coming++; }
+    return { ready, coming };
   }
 
   toggleBell(): void {
@@ -528,19 +599,21 @@ export class Game {
     const gold = this.callBonus;
     this.stock.gold += gold;
     this.calls++;
-    this.events.push({ type: 'loot', x: TC.x, y: TC.y - 60, amount: gold, resource: 'gold' });
+    this.daring = this.next.eta >= GLORY.daring;
+    this.events.push({ type: 'loot', x: this.town.x, y: this.town.y - 60, amount: gold, resource: 'gold' });
     this.next.eta = 0;
     return true;
   }
 
-  /** What a click on this point would do. The interface shows it before the click. */
-  aim(p: Point): Aim | null {
+  /** What a click on this point would do. The interface shows it before the click. `armed`: the player asked for the Rally, so nothing else takes the click. */
+  aim(p: Point, armed = false): Aim | null {
     if (this.over || this.stopped) return null;
-    if (this.chest && dist(p, this.chest) < 40) return { kind: 'chest' };
-    const index = this.bannerAt(p);
+    const ready = armed && this.rally.cooldown === 0;
+    if (!ready && this.chest && dist(p, this.chest) < 40) return { kind: 'chest' };
+    const index = ready ? -1 : this.bannerAt(p);
     if (index >= 0) return { kind: 'banner', index };
     if (this.rally.cooldown > 0 || p.x < 0 || p.y < 0 || p.x > MAP.w || p.y > MAP.h) return null;
-    const helps = this.troops.some((t) => inRally(p, t)) || this.map.some((s, i) => inRally(p, s) && this.working(i));
+    const helps = this.breakable(p) !== null || this.troops.some((t) => inRally(p, t)) || this.map.some((s, i) => inRally(p, s) && this.working(i));
     return helps ? { kind: 'rally', at: p } : null;
   }
 
@@ -550,14 +623,23 @@ export class Game {
 
   rallied(p: Point): boolean { return this.rally.left > 0 && inRally(this.rally, p); }
 
-  click(p: Point): 'chest' | 'rally' | null {
-    const aim = this.aim(p);
+  /** The boss who prepares a great attack inside a Rally at this point. */
+  breakable(p: Point): Enemy | null { return (this.strike && this.enemies.find((e) => ENEMY[e.kind].boss && inRally(p, e))) || null; }
+
+  click(p: Point, armed = false): 'chest' | 'rally' | null {
+    const aim = this.aim(p, armed);
     if (!aim || aim.kind === 'banner') return null;
     if (aim.kind === 'chest') { this.openChest(); return 'chest'; }
     const { x, y } = p;
     this.rally = { x, y, left: this.mods.rallyDuration, cooldown: this.mods.rallyCooldown };
     this.kingAt = { x, y };
     this.events.push({ type: 'rally', x, y });
+    const boss = this.breakable(p);
+    if (boss) this.breakStrike(boss);
+    if (this.mods.warCry > 0) {
+      for (const t of this.troops) if (inRally(p, t)) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * this.mods.warCry);
+      for (const e of this.enemies) if (!ENEMY[e.kind].boss && inRally(p, e)) e.stun = 2;
+    }
     return 'rally';
   }
 
@@ -567,21 +649,38 @@ export class Game {
 
   /** What one villager brings per second from a site, with a camp or without it. */
   yieldOf(site: number, camp: boolean): number {
-    const s = this.map[site];
-    const to = camp ? PLACES[this.land].camps[site] : TC, stop = camp ? CAMP_STOP : TC_STOP, sides = 8;
+    const all = tripsOf(this.land, site, camp);
     const load = this.load(site, camp), speed = VILLAGER.speed * this.mods.villagerSpeed;
     // Each side of the site has its own path, so this is the mean of the yields and not of the paths.
-    let sum = 0;
-    for (let i = 0; i < sides; i++) {
-      const path = Math.max(0, dist(workSpot(s, (i / sides) * Math.PI * 2), to) - stop);
-      sum += load / (VILLAGER.gatherTime + (path * 2) / speed);
-    }
-    return sum / sides * this.workSpeed(site);
+    const sum = all.reduce((total, path) => total + load / (VILLAGER.gatherTime + (path * 2) / speed), 0);
+    return sum / all.length * this.workSpeed(site);
   }
 
   private load(site: number, camp: boolean): number {
     const s = this.map[site], m = this.mods;
     return s.carry * VILLAGER.carry * m.carry * (1 + TOOLS.bonus * this.tools) * (camp ? m.campYield : 1) * m[`${s.resource}Yield`] * (s.rich ? m.farYield : m.nearYield);
+  }
+
+  // ---- The ground ----
+
+  /** The way of a raid from the edge of the map to its target. */
+  road(group: WaveGroup): Point[] { return PLACES[this.land].paths.route(group, this.placeOf(group.target)); }
+
+  /** A new banner waits beside the castle. */
+  private addBanner(): void {
+    const [x, y] = BANNER_HOME[this.banners.length];
+    this.banners.push({ x: this.town.x + x, y: this.town.y + y });
+    this.held.push(OBEY);
+  }
+
+  /** Moves toward the point, around the terrain. Returns true on arrival. */
+  private walk(u: Point & { id: number }, to: Point, step: number, stop = 1): boolean {
+    if (dist(u, to) <= stop) return true;
+    const at = PLACES[this.land].paths.next(u, to);
+    if (at === to) return moveTo(u, to, step, stop);
+    // On a bridge each unit keeps its own lane.
+    moveTo(u, { x: at.x + (u.id % 5 - 2) * 7, y: at.y + (u.id % 3 - 1) * 9 }, step);
+    return false;
   }
 
   // ---- The clock ----
@@ -606,6 +705,7 @@ export class Game {
     for (const v of this.villagers) this.stepVillager(v, dt);
     this.stepBuildings(dt);
     if (this.enemies.length === 0) this.balanceSquads();
+    this.held.forEach((s, i) => { this.held[i] = s + dt; });
     const places = this.banners.map(() => 0);
     for (const t of this.troops) this.stepTroop(t, t.squad < 0 ? 0 : places[t.squad]++, dt);
     for (const e of this.enemies) this.stepEnemy(e, dt);
@@ -627,6 +727,8 @@ export class Game {
     const { n, kind, groups } = this.next;
     if (kind === 'boss') { this.callBoss(groups); return; }
     this.waveLeft[n] = this.enter(groups, n);
+    this.clean[n] = this.daring ? 2 : 1;
+    this.daring = false;
     this.events.push({ type: 'wave', n });
     this.next = this.planWave(n + 1, WAVES.interval * this.place.pace);
   }
@@ -659,7 +761,7 @@ export class Game {
     if (this.boltIn > 0 || this.enemies.length === 0) return;
     this.boltIn = WONDER.bolt.period;
     const e = this.enemies.reduce((a, b) => (b.hp > a.hp ? b : a));
-    this.events.push({ type: 'bolt', x: WONDER_AT.x, y: WONDER_AT.y - 60, tx: e.x, ty: e.y });
+    this.events.push({ type: 'bolt', x: PLACES[this.land].wonder.x, y: PLACES[this.land].wonder.y - 60, tx: e.x, ty: e.y });
     this.hurtEnemy(e, e.maxHp * (ENEMY[e.kind].boss ? WONDER.bolt.boss : WONDER.bolt.part));
   }
 
@@ -690,6 +792,7 @@ export class Game {
   private callBoss(groups: WaveGroup[]): void {
     this.final = true;
     this.next.eta = 0;
+    this.daring = false;
     this.enter(groups, 0);
     this.events.push({ type: 'boss', x: groups[0].x, y: groups[0].y, who: this.place.boss });
   }
@@ -751,7 +854,7 @@ export class Game {
     for (let i = 0; i < count; i++) {
       const target = this.pickTarget(groups.map((g) => g.target));
       const share = Object.fromEntries(Object.entries(units).map(([k, total]) => [k, Math.floor(total / count) + (i < total % count ? 1 : 0)])) as Record<EnemyKind, number>;
-      groups.push({ target, ...this.entry(target), units: share });
+      groups.push({ target, ...this.entry(target, groups), units: share });
     }
     return { n, kind, eta, groups: groups.filter((g) => Object.values(g.units).some((it) => it > 0)) };
   }
@@ -778,21 +881,24 @@ export class Game {
     return -1;
   }
 
-  /** The point of the map edge behind the target, as seen from the town center. */
-  private entry(target: number): Point {
+  /** The point of the map edge behind the target, as seen from the town center. In a land with passes, the nearest one that no other group takes. */
+  private entry(target: number, groups: Point[] = []): Point {
     const { passes } = this.place;
-    // A site takes the pass of its side.
-    if (passes) return { ...(target < 0 ? passes[Math.floor(this.rng() * passes.length)] : passes[this.map[target].x < TC.x ? 0 : 1]) };
+    if (passes) {
+      const free = passes.filter((p) => !groups.some((g) => g.x === p.x && g.y === p.y));
+      const { x, y } = target < 0 ? free[Math.floor(this.rng() * free.length)] : nearest(this.map[target], free, Infinity)!;
+      return { x, y };
+    }
     const angle = target < 0
       ? this.rng() * Math.PI * 2
-      : Math.atan2(this.map[target].y - TC.y, this.map[target].x - TC.x) + (this.rng() - 0.5) * 0.5;
+      : Math.atan2(this.map[target].y - this.town.y, this.map[target].x - this.town.x) + (this.rng() - 0.5) * 0.5;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const k = Math.min(
-      dx > 0 ? (MAP.w - TC.x) / dx : dx < 0 ? -TC.x / dx : Infinity,
-      dy > 0 ? (MAP.h - TC.y) / dy : dy < 0 ? -TC.y / dy : Infinity,
+      dx > 0 ? (MAP.w - this.town.x) / dx : dx < 0 ? -this.town.x / dx : Infinity,
+      dy > 0 ? (MAP.h - this.town.y) / dy : dy < 0 ? -this.town.y / dy : Infinity,
     );
-    return { x: TC.x + dx * k, y: TC.y + dy * k };
+    return { x: this.town.x + dx * k, y: this.town.y + dy * k };
   }
 
   private stepChest(dt: number): void {
@@ -836,7 +942,7 @@ export class Game {
     if (this.bell || v.site < 0 || threatened || waiting) {
       if (v.hidden) return;
       const run = v.site < 0 && !this.bell ? 1 : 1.5;
-      if (moveTo(v, TC, VILLAGER.speed * this.mods.villagerSpeed * this.pace * run * dt, 30)) {
+      if (this.walk(v, this.town, VILLAGER.speed * this.mods.villagerSpeed * this.pace * run * dt, 30)) {
         this.deliver(v);
         v.hidden = this.bell || threatened;
       }
@@ -849,7 +955,7 @@ export class Game {
     const boost = this.workSpeed(v.site);
     const step = VILLAGER.speed * this.mods.villagerSpeed * boost * dt;
     if (v.phase === 'go') {
-      if (moveTo(v, workSpot(site, v.angle), step)) { v.phase = 'gather'; v.timer = VILLAGER.gatherTime; }
+      if (this.walk(v, workSpot(site, v.angle), step)) { v.phase = 'gather'; v.timer = VILLAGER.gatherTime; }
     } else if (v.phase === 'gather') {
       v.timer -= dt * boost;
       if (v.timer <= 0) {
@@ -857,7 +963,7 @@ export class Game {
         v.resource = site.resource;
         v.phase = 'return';
       }
-    } else if (moveTo(v, camp ? PLACES[this.land].camps[v.site] : TC, step, camp ? CAMP_STOP : TC_STOP)) {
+    } else if (this.walk(v, camp ? PLACES[this.land].camps[v.site] : this.town, step, camp ? CAMP_STOP : TC_STOP)) {
       this.deliver(v);
     }
   }
@@ -882,10 +988,10 @@ export class Game {
     if (this.tc.timer <= 0) {
       const range = this.mods.keep ? TC.range * 1.3 : TC.range;
       const damage = TC.damage * this.mods.towerDamage * (this.mods.keep ? 2 : 1);
-      const targets = this.enemies.filter((e) => e.hp > 0 && dist(e, TC) <= range)
-        .sort((a, b) => dist(a, TC) - dist(b, TC)).slice(0, this.mods.keep ? 3 : 1);
-      if (targets.length > 0) this.tc.timer = TC.period;
-      for (const e of targets) this.shoot({ x: TC.x, y: TC.y - 30 }, e, damage);
+      const targets = this.enemies.filter((e) => e.hp > 0 && dist(e, this.town) <= range)
+        .sort((a, b) => dist(a, this.town) - dist(b, this.town)).slice(0, this.mods.keep ? 3 : 1);
+      if (targets.length > 0) this.tc.timer = TC.period / this.mods.towerRate;
+      for (const e of targets) this.shoot({ x: this.town.x, y: this.town.y - 30 }, e, damage);
     }
     this.sites.forEach((s, i) => {
       for (const b of [s.camp, s.tower]) {
@@ -893,14 +999,14 @@ export class Game {
         b.safe += dt;
         if (b.safe > 6) b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.08 * dt);
       }
-      if (!s.tower) return;
-      s.tower.timer -= dt;
-      if (s.tower.timer > 0) return;
-      const at = PLACES[this.land].towers[i];
-      const e = nearest(at, this.enemies, TOWER.range);
-      if (!e) return;
-      s.tower.timer = TOWER.period;
-      this.shoot({ x: at.x, y: at.y - 20 }, e, TOWER.damage * TOWER.damageGrowth ** (s.tower.level - 1) * this.mods.towerDamage);
+      for (const what of ['tower', 'camp'] as const) {
+        const b = s[what];
+        if (!b || (what === 'camp' && !this.mods.campArrows) || (b.timer -= dt) > 0) continue;
+        const at = PLACES[this.land][`${what}s`][i], e = nearest(at, this.enemies, TOWER.range);
+        if (!e) continue;
+        b.timer = TOWER.period / this.mods.towerRate;
+        this.shoot({ x: at.x, y: at.y - 20 }, e, TOWER.damage * TOWER.damageGrowth ** (b.level - 1) * this.mods.towerDamage);
+      }
     });
   }
 
@@ -916,40 +1022,45 @@ export class Game {
     t.timer -= dt;
     t.hit = Math.max(0, t.hit - dt);
     const def = FIGHTERS[t.kind], rides = t.squad < 0, king = t.kind === 'king';
-    const post = king ? this.kingAt : rides ? { x: TC.x, y: TC.y + 70 } : this.banners[t.squad];
+    const post = king ? this.kingAt : rides ? { x: this.town.x, y: this.town.y + 70 } : this.banners[t.squad];
     // Riders need no orders: they go to any place that is under attack.
+    const step = def.speed * this.pace * dt;
+    // An order comes before the fight, so a squad can leave the red ground.
+    if (!rides && this.held[t.squad] < OBEY && !within(t, post, 60)) { this.walk(t, post, step * 1.2); return; }
     const threat = (e: Enemy) => within(e, rides && !king ? this.placeOf(e.target) : post, BANNER_RANGE) || within(e, t, 80);
     // Soldiers are the answer to the rams, so they go for them first.
     const e = (t.kind === 'soldier' ? nearest(t, this.enemies, Infinity, (it) => ENEMY[it.kind].siege === true && threat(it)) : null)
       ?? nearest(t, this.enemies, Infinity, threat)
       // A squad with nothing to do does not watch how the castle falls.
-      ?? nearest(t, this.enemies, Infinity, (it) => it.target < 0 && within(it, TC, CASTLE_ALARM));
-    const step = def.speed * this.pace * dt;
+      ?? nearest(t, this.enemies, Infinity, (it) => it.target < 0 && within(it, this.town, CASTLE_ALARM));
     if (!e) {
       const n = rides ? t.id : place, ring = rides ? 4 : Math.floor(Math.sqrt(n)), angle = n * 2.4;
-      if (king) moveTo(t, post, step, 6);
-      else moveTo(t, { x: post.x + Math.cos(angle) * (14 + ring * 11), y: post.y + Math.sin(angle) * (10 + ring * 8) }, step);
+      if (king) this.walk(t, post, step, 6);
+      else this.walk(t, { x: post.x + Math.cos(angle) * (14 + ring * 11), y: post.y + Math.sin(angle) * (10 + ring * 8) }, step);
       t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.06 * dt);
       return;
     }
     const m = this.mods, range = def.range * (t.kind === 'archer' ? m.archerRange : 1);
-    if (!moveTo(t, e, step, range + (e.kind === 'raider' ? 0 : 14)) || t.timer > 0) return;
+    if (!this.walk(t, e, step, range + (e.kind === 'raider' ? 0 : 14)) || t.timer > 0) return;
     t.timer = def.period / (this.frenzy > 0 ? 1.8 : 1);
     if (t.kind === 'archer') this.events.push({ type: 'arrow', x: t.x, y: t.y - 14, tx: e.x, ty: e.y });
     const bonus = (this.rallied(t) ? 1 + m.rallyBonus : 1) * (t.kind === 'archer' ? m.archerDamage : t.kind === 'rider' ? m.riderDamage : king ? m.king : 1);
-    const damage = bonus * def.damage * TROOP_AGE ** this.age * this.mods.troopDamage * (1 + FORGE.bonus * this.forge);
+    const damage = bonus * def.damage * TROOP_AGE ** this.age * this.mods.troopDamage * (1 + FORGE.bonus * this.forge) * this.gloryBonus;
     const area = def.splash ?? (this.mods.splash ? 45 : 0);
-    const targets = area > 0 ? this.enemies.filter((it) => it.hp > 0 && dist(it, e) < area) : [e];
+    // Outside of the area that every troop hits, the unions of the archers and of the riders reach further with a part of the blow.
+    const wide = t.kind === 'archer' && m.archerSplash > 0 ? 55 : t.kind === 'rider' ? m.riderSplash : 0, far = t.kind === 'archer' ? m.archerSplash : 1;
+    const reach = Math.max(area, wide), targets = reach > 0 ? this.enemies.filter((it) => it.hp > 0 && dist(it, e) < reach) : [e];
     for (const it of targets) {
-      this.hurtEnemy(it, damage * (ENEMY[it.kind].siege ? def.vsRam : 1));
+      const part = it === e || (area > 0 && within(it, e, area)) ? 1 : far;
+      this.hurtEnemy(it, part * damage * (ENEMY[it.kind].siege ? def.vsRam : 1));
       if (it.hp <= 0 && t.hp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * m.healOnKill);
     }
   }
 
-  private placeOf(target: number): Point { return target < 0 ? TC : this.map[target]; }
+  private placeOf(target: number): Point { return target < 0 ? this.town : this.map[target]; }
 
   /** What the troops around a ram leave of its speed. */
-  private held(e: Enemy): number {
+  private hold(e: Enemy): number {
     let n = 0;
     for (const t of this.troops) if (t.hp > 0 && within(t, e, RAM_HOLD.radius)) n++;
     return Math.max(RAM_HOLD.least, 1 - RAM_HOLD.each * n);
@@ -957,11 +1068,14 @@ export class Game {
 
   private stepEnemy(e: Enemy, dt: number): void {
     if (e.hp <= 0) return;
-    const def = ENEMY[e.kind], pace = this.pace * (def.siege ? this.held(e) : 1);
+    if (e.stun > 0) { e.stun = remaining(e.stun, dt); e.hit = Math.max(0, e.hit - dt); return; }
+    const def = ENEMY[e.kind];
+    if (def.boss && this.stepStrike(e, dt)) return;
+    const pace = this.pace * (def.siege ? this.hold(e) : 1);
     e.timer -= def.siege ? dt * pace : dt;
     e.hit = Math.max(0, e.hit - dt);
     const attack = (at: Point, stop: number): boolean => {
-      if (!moveTo(e, at, def.speed * pace * dt, stop) || e.timer > 0) return false;
+      if (!this.walk(e, at, def.speed * pace * dt, stop) || e.timer > 0) return false;
       e.timer = def.period;
       return true;
     };
@@ -975,7 +1089,7 @@ export class Game {
         const { splash } = def;
         for (const it of splash ? this.troops.filter((it) => it.hp > 0 && within(it, troop, splash)) : [troop]) this.hurtUnit(it, e.damage * (def.boss ? this.fury : 1), it.kind);
         // At the walls, new troops one by one do not keep a boss away from the castle.
-        if (def.boss && within(e, TC, BOSS_REACH)) this.hurtCastle(e.damage);
+        if (def.boss && within(e, this.town, BOSS_REACH)) this.hurtCastle(e.damage);
         return;
       }
       // A boss came for the castle. Villagers do not distract him.
@@ -990,7 +1104,7 @@ export class Game {
       const part = s.tower && (def.siege || !s.camp) ? 'tower' : s.camp ? 'camp' : null;
       if (!part) {
         // The site has nothing left to break, so the group turns to the town center.
-        if (moveTo(e, this.map[e.target], def.speed * pace * dt, 50)) e.target = -1;
+        if (this.walk(e, this.map[e.target], def.speed * pace * dt, 50)) e.target = -1;
         return;
       }
       const at = PLACES[this.land][part === 'tower' ? 'towers' : 'camps'][e.target];
@@ -999,10 +1113,89 @@ export class Game {
       b.hp -= e.damage;
       b.safe = 0;
       this.events.push({ type: 'hit', ...at, amount: e.damage });
-      if (b.hp <= 0) { s[part] = null; this.events.push({ type: 'destroyed', ...at }); }
+      if (b.hp <= 0) { s[part] = null; this.stain(); this.events.push({ type: 'destroyed', ...at }); }
       return;
     }
-    if (attack(TC, def.range + 26)) this.hurtCastle(e.damage);
+    if (attack(this.town, def.range + 26)) this.hurtCastle(e.damage);
+  }
+
+  /** The great attacks of a boss. Returns true while he prepares one. */
+  private stepStrike(e: Enemy, dt: number): boolean {
+    e.hit = Math.max(0, e.hit - dt);
+    if (this.strike) {
+      if ((this.strike.left = remaining(this.strike.left, dt)) === 0) this.landStrike(e, this.strike);
+      return true;
+    }
+    e.skillIn = remaining(e.skillIn, dt);
+    const lives = BOSS_SKILLS[e.kind];
+    if (e.skillIn > 0 || !lives) return false;
+    const list = lives[Math.max(0, lives.length - e.lives)], skill = list[e.skills % list.length], zones = this.aimStrike(e, skill);
+    if (zones.length === 0) return false;
+    const { warn } = SKILL[skill];
+    this.strike = { skill, zones, left: warn, total: warn };
+    e.skills++;
+    this.events.push({ type: 'bossAims', x: e.x, y: e.y, who: e.kind, skill });
+    return true;
+  }
+
+  /** The ground that the attack marks: where the most troops stand together. */
+  private aimStrike(e: Enemy, skill: BossSkill): Zone[] {
+    const { r, spots, far } = SKILL[skill], zones: Zone[] = [];
+    if (far === 0) return this.troops.some((t) => within(t, e, r)) ? [{ x: e.x, y: e.y, tx: e.x, ty: e.y, r }] : [];
+    const near = this.troops.filter((t) => within(t, e, far));
+    for (let i = 0; i < spots; i++) {
+      const free = near.filter((t) => !zones.some((z) => dist(z, t) < r * 1.6));
+      let best: Troop | null = null, most = 0;
+      for (const t of free) {
+        const n = near.reduce((sum, it) => sum + (within(it, t, r) ? 1 : 0), 0);
+        if (n > most) { most = n; best = t; }
+      }
+      if (best) zones.push({ x: best.x, y: best.y, tx: best.x, ty: best.y, r });
+    }
+    if (skill !== 'stampede' || zones.length === 0) return zones;
+    // The lane goes through the troops, and it stops before a cliff, a river and the castle.
+    const { x, y } = e, d = Math.max(1, dist(e, zones[0])), at = (k: number) => ({ x: x + ((zones[0].x - x) / d) * k, y: y + ((zones[0].y - y) / d) * k });
+    let long = 0;
+    for (; long < far; long += 20) {
+      const p = at(long + 20);
+      if (p.x < 30 || p.y < 30 || p.x > MAP.w - 30 || p.y > MAP.h - 30 || within(p, this.town, BOSS_REACH) || PLACES[this.land].paths.blocked(e, p)) break;
+    }
+    const to = at(long);
+    return long < 60 ? [] : [{ x, y, tx: to.x, ty: to.y, r }];
+  }
+
+  private landStrike(e: Enemy, { skill, zones }: Strike): void {
+    this.strike = null;
+    e.skillIn = BOSS_SKILL.every;
+    let harmed = 0;
+    for (const t of this.troops) {
+      if (t.hp <= 0 || !zones.some((z) => inZone(t, z))) continue;
+      harmed++;
+      this.hurtUnit(t, t.maxHp * (t.squad < 0 ? BOSS_SKILL.tough : BOSS_SKILL.harm), t.kind);
+    }
+    const from = { x: e.x, y: e.y };
+    if (skill === 'leap' || skill === 'stampede') { e.x = zones[0].tx; e.y = zones[0].ty; }
+    this.events.push({ type: 'bossStrikes', ...from, tx: e.x, ty: e.y, skill, zones, harmed });
+  }
+
+  private breakStrike(e: Enemy): void {
+    const { skill } = this.strike!;
+    this.strike = null;
+    this.breaks++;
+    e.stun = BOSS_SKILL.stun;
+    e.skillIn = BOSS_SKILL.every;
+    this.events.push({ type: 'bossBroken', x: e.x, y: e.y, who: e.kind, skill });
+  }
+
+  /** What the glory adds to the damage of the troops and to the Legacy of the run. */
+  get gloryBonus(): number { return 1 + GLORY.each * this.glory; }
+
+  /** The enemy broke something. The raids on the map give no glory now, and the player loses the glory of before. */
+  private stain(): void {
+    for (const n in this.clean) this.clean[n] = 0;
+    if (this.glory === 0) return;
+    this.glory = 0;
+    this.events.push({ type: 'glory', n: 0 });
   }
 
   private hurtCastle(damage: number): void {
@@ -1010,25 +1203,36 @@ export class Game {
     this.breach -= part;
     this.tc.hp -= part * this.tc.maxHp;
     this.tcHits++;
+    this.stain();
     this.events.push({ type: 'tcHit' });
   }
 
   private hurtUnit(u: Villager | Troop, damage: number, who: FighterKind | 'villager'): void {
-    u.hp -= damage;
+    u.hp -= who === 'soldier' && this.walls(u as Troop) ? damage * WALL.harm : damage;
+    if (u.hp <= 0 && this.mods.immortal && 'kind' in u && u.kind !== 'king' && !u.risen) {
+      u.hp = u.maxHp / 2;
+      u.risen = true;
+      this.events.push({ type: 'risen', x: u.x, y: u.y });
+    }
     if ('hit' in u) u.hit = 0.12;
     if (u.hp <= 0) this.events.push({ type: 'death', x: u.x, y: u.y, who });
   }
 
+  /** This soldier is part of a wall of shields. */
+  walls(t: Troop): boolean { return t.kind === 'soldier' && this.walled(t.squad) && within(t, this.banners[t.squad], WALL.radius); }
+
   private hurtEnemy(e: Enemy, damage: number): void {
     if (e.hp <= 0) return;
     const { boss } = ENEMY[e.kind];
-    e.hp -= boss ? damage * this.fury : damage;
+    e.hp -= boss ? damage * this.fury * (e.stun > 0 ? BOSS_SKILL.weak : 1) : damage;
     e.hit = 0.12;
     if (boss && e.hp > 0 && e.calls < BOSS_CALLS.length && e.hp < e.maxHp * BOSS_CALLS[e.calls]) this.bossCalls(e);
     if (e.hp > 0) return;
     if (e.lives > 1) {
       e.lives--;
-      e.calls = 0;
+      e.calls = e.stun = 0;
+      e.skillIn = BOSS_SKILL.first;
+      this.strike = null;
       e.hp = e.maxHp *= 0.7;
       this.events.push({ type: 'bossRises', x: e.x, y: e.y, who: e.kind });
       return;
@@ -1051,13 +1255,21 @@ export class Game {
   /** The boss fell, so the land belongs to the player. */
   private conquer(): void {
     if (this.over) return;
-    this.legacy += Math.round(CONQUEST * this.mods.legacy);
+    this.strike = null;
+    this.legacy += Math.round(CONQUEST * this.mods.legacy * this.gloryBonus);
     this.end('victory');
   }
 
   /** Later waves pay more than their time costs, so losing early on purpose does not pay. */
   private clearWave(n: number): void {
-    let legacy = Math.round((n + RAID_LEGACY.base) * this.mods.legacy);
+    const gain = this.clean[n];
+    delete this.clean[n];
+    if (gain > 0 && this.glory < GLORY.max) {
+      this.glory = Math.min(GLORY.max, this.glory + gain);
+      this.events.push({ type: 'glory', n: this.glory });
+    }
+    if (this.mods.feast > 0) { this.frenzy = Math.max(this.frenzy, this.mods.feast); this.events.push({ type: 'frenzy' }); }
+    let legacy = Math.round((n + RAID_LEGACY.base) * this.mods.legacy * this.gloryBonus);
     const before = this.cleared;
     // A raid counts for the record only after all the ones before it.
     while (this.waveLeft[this.cleared + 1] === 0) this.cleared++;
@@ -1070,7 +1282,7 @@ export class Game {
     const interest = Math.round(this.stock.gold * this.mods.interest);
     if (interest > 0) {
       this.stock.gold += interest;
-      this.events.push({ type: 'loot', x: TC.x, y: TC.y - 60, amount: interest, resource: 'gold' });
+      this.events.push({ type: 'loot', x: this.town.x, y: this.town.y - 60, amount: interest, resource: 'gold' });
     }
     this.offerDecrees();
   }
@@ -1081,7 +1293,7 @@ export class Game {
       this.phoenixUsed = true;
       this.tc.hp = this.tc.maxHp / 2;
       this.events.push({ type: 'phoenix' });
-      for (const e of this.enemies) if (dist(e, TC) < 260) this.hurtEnemy(e, ENEMY[e.kind].boss ? e.maxHp * 0.1 : e.maxHp);
+      for (const e of this.enemies) if (dist(e, this.town) < 260) this.hurtEnemy(e, ENEMY[e.kind].boss ? e.maxHp * 0.1 : e.maxHp);
       this.enemies = this.enemies.filter((e) => e.hp > 0);
       return;
     }
@@ -1118,16 +1330,16 @@ export class Game {
   private addVillager(site: number): void {
     const id = this.ids++;
     this.villagers.push({
-      id, x: TC.x + (this.rng() - 0.5) * 30, y: TC.y + 36, hp: VILLAGER.hp, site, carry: 0, resource: 'food', phase: 'go', timer: 0, hidden: false, angle: id * 2.4,
+      id, x: this.town.x + (this.rng() - 0.5) * 30, y: this.town.y + 36, hp: VILLAGER.hp, site, carry: 0, resource: 'food', phase: 'go', timer: 0, hidden: false, angle: id * 2.4,
     });
-    this.events.push({ type: 'trained', x: TC.x, y: TC.y + 36, who: 'villager' });
+    this.events.push({ type: 'trained', x: this.town.x, y: this.town.y + 36, who: 'villager' });
   }
 
   private addTroop(kind: FighterKind): void {
     const hp = FIGHTERS[kind].hp * (kind === 'king' ? this.mods.king : 1) * this.mods.troopHp * TROOP_AGE ** this.age;
     const squad = kind === 'rider' || kind === 'king' ? -1 : this.banners.reduce((least, _, i) => (this.squadSize(i) < this.squadSize(least) ? i : least), 0);
-    this.troops.push({ id: this.ids++, kind, squad, x: TC.x + (this.rng() - 0.5) * 40, y: TC.y + 40, hp, maxHp: hp, timer: 0, hit: 0 });
-    this.events.push({ type: 'trained', x: TC.x, y: TC.y + 40, who: kind });
+    this.troops.push({ id: this.ids++, kind, squad, x: this.town.x + (this.rng() - 0.5) * 40, y: this.town.y + 40, hp, maxHp: hp, timer: 0, hit: 0 });
+    this.events.push({ type: 'trained', x: this.town.x, y: this.town.y + 40, who: kind });
   }
 
   /** Levels the squads. A large squad gives the kind of troop that it has the most of. */
@@ -1148,7 +1360,7 @@ export class Game {
     const level = Math.max(1, wave || this.next.n - 1), hp = def.hp * this.mods.enemyHp * waveHp(level);
     this.enemies.push({
       id: this.ids++, kind, x: at.x + (this.rng() - 0.5) * 70, y: at.y + (this.rng() - 0.5) * 70, hp, maxHp: hp,
-      damage: def.damage * this.mods.enemyDamage * WAVES.damageGrowth ** (level - 1), target: def.boss ? -1 : at.target, wave, timer: 0, hit: 0, calls: 0, lives: def.lives ?? 1,
+      damage: def.damage * this.mods.enemyDamage * WAVES.damageGrowth ** (level - 1), target: def.boss ? -1 : at.target, wave, timer: 0, hit: 0, calls: 0, lives: def.lives ?? 1, stun: 0, skillIn: BOSS_SKILL.first, skills: 0,
     });
   }
 }
