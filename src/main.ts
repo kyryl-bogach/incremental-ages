@@ -257,6 +257,7 @@ function play(run: Open): void {
   waiting = null;
   ({ id: runId, game } = run);
   hud.setLand(game);
+  hud.setSpeeds(speeds().length);
   setMood(game.place.id);
   hint = createHints(meta.bestAge === 0);
   progress = { rallied: false, moved: false };

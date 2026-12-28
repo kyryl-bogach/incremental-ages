@@ -5,7 +5,7 @@ import type { Game } from '../sim/game.ts';
 import { mapOf, type View } from '../render/view.ts';
 import { icon } from '../render/sprites.ts';
 import { fit, RESOURCE_ICON } from './art.ts';
-import { $, capital, decimal, format, rate, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
+import { $, capital, duration, format, rate, short, setClass, setHtml, setText, setTip, setVar, touch } from './dom.ts';
 import { canFill } from './fullscreen.ts';
 import { AGE_STEPS, nextPart, paid, pathOf, stepsDone } from './path.ts';
 
@@ -23,8 +23,13 @@ export interface Action {
   tip: (g: Game) => string;
   note: (g: Game) => string;
   cost: (g: Game) => Cost | null;
+  /** How many the next order buys. */
+  count?: (g: Game) => number;
   run: (g: Game) => boolean;
 }
+
+/** The top of the field on a phone, in pixels. The messages show there, so no warning goes in. */
+const LANE = 30;
 
 /** The noun of the name. Spanish puts it first, and English puts it last. */
 const shortName = (name: string): string => t(name.split(' ')[0], name.split(' of ')[0].split(' ').at(-1)!);
@@ -42,8 +47,8 @@ const troop = (kind: TroopKind, code: string, key: string): Action => {
   return {
     id: kind, code, key, art: (g) => icon(`${kind}-${Math.max(g.ageOf(kind), g.age)}-0`, kind === 'rider' ? 2 : 3), name: () => def.name,
     locked: (g) => !g.unlocked(kind), note: (g) => (g.unlocked(kind) ? t(`Tienes ${g.count(kind)}`, `You have ${g.count(kind)}`) : AGES[g.ageOf(kind) - 1].name),
-    tip: (g) => `<b>${def.ranks[Math.max(g.ageOf(kind), g.age)]}</b>${TROOP_TIP[kind]} ${g.unlocked(kind) ? t(`Cada edad da a todas las tropas un ${percent(TROOP_AGE - 1)} más de vida y daño.`, `Each age gives all troops ${percent(TROOP_AGE - 1)} more health and damage.`) : t(`Se desbloquea en la ${AGES[g.ageOf(kind) - 1].name}.`, `Unlocks in the ${AGES[g.ageOf(kind) - 1].name}.`)}`,
-    cost: (g) => g.troopCost(kind), run: (g) => g.trainTroop(kind),
+    tip: (g) => `<b>${def.ranks[Math.max(g.ageOf(kind), g.age)]}</b>${TROOP_TIP[kind]} ${g.unlocked(kind) ? t(`Cada edad da a todas las tropas un ${percent(TROOP_AGE - 1)} más de vida y daño.`, `Each age gives all troops ${percent(TROOP_AGE - 1)} more health and damage.`) + t(' Un pueblo rico entrena varias a la vez.', ' A rich town trains several at a time.') : t(`Se desbloquea en la ${AGES[g.ageOf(kind) - 1].name}.`, `Unlocks in the ${AGES[g.ageOf(kind) - 1].name}.`)}`,
+    cost: (g) => g.batch(kind).cost, count: (g) => (g.unlocked(kind) ? g.batch(kind).count : 1), run: (g) => g.trainBatch(kind),
   };
 };
 
@@ -89,7 +94,7 @@ function wonderTip(g: Game): string {
   const { stage, left } = g.wonder, next = STAGES[stage], { wonder } = g.place;
   if (!next) return t(`<b>${wonder}</b>La Maravilla está en pie. Vence a tu rival y la tierra es tuya.`, `<b>${wonder}</b>The Wonder stands. Defeat your rival and the land is yours.`);
   const cost = left > 0 ? '' : `<br><span class="costs">${costHtml(g.wonderCost!, g)}</span>`;
-  const answer = stage === STAGES.length - 1 ? '' : left > 0 ? t(' La horda ya responde a las obras.', ' The horde already answers to the works.')
+  const answer = stage === STAGES.length - 1 ? '' : left > 0 ? t(' La horda ya responde a las obras.', ' The horde is already on its way.')
     : t(' La horda verá las obras y mandará un asalto extra.', ' The horde will see the works and send an extra raid.');
   return `<b>${wonder}</b>${t(`Fase ${stage + 1} de ${STAGES.length}: ${next.name}.`, `Stage ${stage + 1} of ${STAGES.length}: ${next.name}.`)} ${next.desc}${answer}${cost}`;
 }
@@ -97,11 +102,14 @@ function wonderTip(g: Game): string {
 export const costHtml = (cost: Cost, g?: Game, whole?: number): string =>
   RESOURCES.filter((r) => cost[r]).map((r) => `<span class="cost${g && g.stock[r] < cost[r]! ? ' short' : ''}">${icon(RESOURCE_ICON[r], 2)}${format(cost[r]!, whole)}</span>`).join('');
 
-/** The cost on a small card. Three prices do not fit there, so it shows the two that the player needs most. */
+/** The cost on a small card. Three prices do not fit there, so each resource fills up to its price, and the tip has the numbers. */
 function shortCost(cost: Cost, g: Game): string {
-  const need = RESOURCES.filter((r) => cost[r]).sort((a, b) => g.stock[a] / cost[a]! - g.stock[b] / cost[b]!).slice(0, 2);
-  const shown = RESOURCES.filter((r) => need.includes(r));
-  return costHtml(Object.fromEntries(shown.map((r) => [r, cost[r]])), g, 1000);
+  const needs = RESOURCES.filter((r) => cost[r]);
+  if (needs.length < 3) return costHtml(cost, g, 1000);
+  return needs.map((r) => {
+    const part = Math.min(1, g.stock[r] / cost[r]!);
+    return `<span class="fill${part === 1 ? ' full' : ''}" style="--part:${Math.floor(part * 100)}%">${icon(RESOURCE_ICON[r])}</span>`;
+  }).join('');
 }
 
 /** The helpers of the trees. The player can stop each one. */
@@ -138,6 +146,8 @@ export class Hud {
   private wasFinal = false;
   private placement = '';
   private wasReady: boolean[] = [];
+  /** A phone has one in the pause menu and one beside the map. */
+  private readonly speeds: HTMLElement[];
 
   private readonly on: HudHandlers;
 
@@ -154,7 +164,7 @@ export class Hud {
       setTip($(`[data-res=${r}]`), () => {
         const now = rate(perSecond(g().income[r])), { tribute, tributeRate } = g().mods, goods = format(tribute[r] * tributeRate);
         return `<b>${RESOURCE_NAME[r]}</b>${use} ${t(`Entra una media de ${now} por segundo.`, `You earn ${now} per second on average.`)}`
-          + (tribute[r] > 0 ? t(` Las caravanas de tus tierras traen ${goods} cada ${decimal(seconds(CARAVAN.every))} s.`, ` The caravans of your lands bring ${goods} every ${decimal(seconds(CARAVAN.every))} s.`) : '');
+          + (tribute[r] > 0 ? t(` Las caravanas de tus tierras traen ${goods} cada ${duration(CARAVAN.every)}.`, ` The caravans of your lands bring ${goods} every ${duration(CARAVAN.every)}.`) : '');
       });
     }
     $('#raid').innerHTML = `
@@ -181,14 +191,14 @@ export class Hud {
       b.addEventListener('click', () => on.helper(h.id));
       setTip(b, () => `<b>${h.name}</b>${h.tip} ${g()[h.id] ? t('Ahora trabaja.', 'It works now.') : t('Ahora está parado.', 'It is off now.')}`);
     }
-    setTip($('.king'), () => t(`<b>El Rey</b>Va al lugar de tu última Arenga y golpea a todos los de alrededor. Si cae, vuelve en ${decimal(seconds(KING.away))} s.`, `<b>The King</b>He goes to the place of your last Rally and hits everyone around him. If he falls, he returns in ${decimal(seconds(KING.away))} s.`));
+    setTip($('.king'), () => t(`<b>El Rey</b>Va al lugar de tu última Arenga y golpea a todos los de alrededor. Si cae, vuelve en ${duration(KING.away)}.`, `<b>The King</b>He goes to the place of your last Rally and hits everyone around him. If he falls, he returns in ${duration(KING.away)}.`));
     setTip($('.storm'), () => t('<b>Ventisca</b>Todos andan más despacio y el trabajo rinde la mitad.', '<b>Blizzard</b>Everybody walks slower and the work yields half.'));
     setTip($('#pause'), () => touch ? t('<b>Pausa</b>Ajustes y ayuda.', '<b>Pause</b>Settings and help.') : t('<b>Pausa</b><kbd>Esc</kbd>', '<b>Pause</b><kbd>Esc</kbd>'));
     setTip($('#speed'), () => t('<b>Velocidad</b>La primera conquista abre 2×, y la primera Nueva Era, 3×. Los rendimientos y las duraciones se indican a 1×.', '<b>Speed</b>The first conquest opens 2×, and the first New Era opens 3×. Yields and durations assume 1×.'));
     setTip($('#music'), () => touch ? t('<b>Música</b>Activa o desactiva la música.', '<b>Music</b>Turn music on or off.') : t('<b>Música</b><kbd>N</kbd>', '<b>Music</b><kbd>N</kbd>'));
     setTip($('#mute'), () => touch ? t('<b>Sonido</b>Activa o desactiva el sonido.', '<b>Sound</b>Turn sound on or off.') : t('<b>Sonido</b><kbd>M</kbd>', '<b>Sound</b><kbd>M</kbd>'));
 
-    $('#dock').innerHTML = ACTIONS.map((a) => `<button class="card${a.small ? ' small' : ''}" data-act="${a.id}"><kbd>${a.key}</kbd><span class="art"></span><span class="text"><b></b><small></small><i></i></span></button>`).join('')
+    $('#dock').innerHTML = ACTIONS.map((a) => `<button class="card${a.small ? ' small' : ''}" data-act="${a.id}"><kbd>${a.key}</kbd><span class="art"></span><span class="text"><b></b><small></small><i></i></span>${a.count ? '<em class="batch" hidden></em>' : ''}</button>`).join('')
       + `<div class="orders">
         <button class="btn" id="bell">${icon('bell', 2)}<span></span><kbd>C</kbd></button>
         <button class="btn" id="rally">${icon('horn', 2)}<span>${t('Arenga', 'Rally')}</span><kbd>X</kbd></button>
@@ -205,10 +215,10 @@ export class Hud {
     setTip($('#bell'), () => t('<b>Campana</b>Los aldeanos corren al castillo y nadie puede herirlos, pero dejan de recolectar.', '<b>Bell</b>Villagers shelter in the castle. They are safe but stop gathering.'));
     setTip($('#rally'), () => {
       const m = g().mods;
-      const duration = decimal(seconds(m.rallyDuration)), cooldown = decimal(seconds(m.rallyCooldown));
+      const lasts = duration(m.rallyDuration), cooldown = duration(m.rallyCooldown);
       return t(
-        `<b>Arenga</b>${touch ? 'Toca Arenga y luego el mapa.' : 'Haz clic en el mapa.'} Durante ${duration} s, los yacimientos del círculo producen ×${decimal(RALLY.work)} y las tropas infligen un ${percent(m.rallyBonus)} más de daño. Recarga en ${cooldown} s desde el uso.${touch ? '' : '<br>Arrastra los estandartes o pulsa <kbd>G</kbd> para moverlos.'}`,
-        `<b>Rally</b>${touch ? 'Tap Rally, then the map.' : 'Click the map.'} For ${duration} s, sites in the circle yield ${decimal(RALLY.work)}× as much and troops deal ${percent(m.rallyBonus)} more damage. Ready again in ${cooldown} s.${touch ? '' : '<br>Drag banners or press <kbd>G</kbd> to move them.'}`,
+        `<b>Arenga</b>${touch ? 'Toca Arenga y luego el mapa.' : 'Haz clic en el mapa.'} Durante ${lasts}, los yacimientos del círculo producen ×${short(RALLY.work)} y las tropas infligen un ${percent(m.rallyBonus)} más de daño. Recarga en ${cooldown} desde el uso.${touch ? '' : '<br>Arrastra los estandartes o pulsa <kbd>G</kbd> para moverlos.'}`,
+        `<b>Rally</b>${touch ? 'Tap Rally, then the map.' : 'Click the map.'} For ${lasts}, sites in the circle yield ${short(RALLY.work)}× as much and troops deal ${percent(m.rallyBonus)} more damage. Ready again in ${cooldown}.${touch ? '' : '<br>Drag banners or press <kbd>G</kbd> to move them.'}`,
       );
     });
     setTip($('#freeze'), () => t('<b>Parar el tiempo</b>Todo se detiene, y puedes seguir dando órdenes.', '<b>Freeze time</b>Stop the clock while you give orders.'));
@@ -218,11 +228,12 @@ export class Hud {
       + Array.from({ length: 3 }, () => '<div class="entry" hidden></div>').join('') + '<div id="signs"></div>';
     this.entries = [...document.querySelectorAll<HTMLElement>('.entry')];
     if (touch) this.setupTouch(on);
+    this.speeds = [...document.querySelectorAll<HTMLElement>('#speed, #quick')];
     $('.idle').addEventListener('click', () => on.act((it) => { let any = false; while (it.idle > 0 && it.send(it.gatherSite)) any = true; return any; }));
     $('#call').addEventListener('click', () => on.act((it) => it.callWave()));
     $('#bell').addEventListener('click', () => on.act((it) => { it.toggleBell(); return true; }));
     $('#rally').addEventListener('click', on.rally);
-    $('#speed').addEventListener('click', on.speed);
+    this.speeds.forEach((b) => b.addEventListener('click', on.speed));
     $('#freeze').addEventListener('click', on.freeze);
     $('#pause').addEventListener('click', on.pause);
     $('#mute').addEventListener('click', on.mute);
@@ -235,6 +246,8 @@ export class Hud {
     settings.append($('.legacy'), $('#speed'), $('#music'), $('#mute'));
     $('#corner').append(settings);
     $('#field').append($('#status'));
+    // Out of the field, because the field captures each touch.
+    $('#hud').insertAdjacentHTML('beforeend', `<button id="quick" class="btn" aria-label="${t('Velocidad', 'Speed')}" hidden></button>`);
     if (canFill) {
       settings.insertAdjacentHTML('beforeend', `<button id="full" class="btn square" aria-label="${t('Pantalla completa', 'Full screen')}">${icon('full', 2)}</button>`);
       $('#full').addEventListener('click', on.full);
@@ -344,7 +357,7 @@ export class Hud {
     if (!touch) return;
     const { map, k, x, y, width, height } = view;
     const idle = $('.idle'), hint = $('#hint');
-    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent, $('#status').offsetWidth].join();
+    const key = [transform, width, height, g.next.n, idle.hidden, idle.textContent, hint.hidden, hint.textContent, $('#status').offsetWidth, $('#quick').hidden].join();
     if (this.placement === key) return;
     this.placement = key;
     el.style.width = `${map.w}px`;
@@ -362,6 +375,8 @@ export class Hud {
     });
     const status = $('#status');
     if (status.offsetWidth > 0) occupied.push({ x: status.offsetLeft + status.offsetWidth / 2, y: status.offsetTop + status.offsetHeight / 2, w: status.offsetWidth, h: status.offsetHeight });
+    const quick = $('#quick');
+    if (!quick.hidden) occupied.push({ x: width - quick.offsetWidth / 2, y: quick.offsetHeight / 2, w: quick.offsetWidth, h: quick.offsetHeight });
     // Leave room for the tall silhouettes at the edge of a cropped field.
     for (const p of map.towers) occupied.push({ x: x + p.x * k, y: y + (p.y - 36) * k, w: 54 * k, h: 110 * k });
     if (!idle.hidden) place(idle, map.tall ? width * 0.26 : width / 2, height - 24);
@@ -371,7 +386,7 @@ export class Hud {
       const from = map.project(g.next.groups[i]);
       const w = node.offsetWidth, h = node.offsetHeight;
       const cx = x + from.x * k, cy = y + from.y * k;
-      const left = w / 2 + 2, top = h / 2 + 2;
+      const left = w / 2 + 2, top = h / 2 + LANE, low = height - h / 2 - 2;
       // Find the closest free spot along the field edges, even when two groups enter together.
       let best = Infinity, px = left, py = top;
       const tryAt = (a: number, b: number) => {
@@ -381,12 +396,15 @@ export class Hud {
         px = a;
         py = b;
       };
-      tryAt(Math.max(left, Math.min(width - left, cx)), Math.max(top, Math.min(height - top, cy)));
-      for (let a = left; a <= width - left; a += 4) { tryAt(a, top); tryAt(a, height - top); }
-      for (let b = top; b <= height - top; b += 4) { tryAt(left, b); tryAt(width - left, b); }
+      tryAt(Math.max(left, Math.min(width - left, cx)), Math.max(top, Math.min(low, cy)));
+      for (let a = left; a <= width - left; a += 4) { tryAt(a, top); tryAt(a, low); }
+      for (let b = top; b <= low; b += 4) { tryAt(left, b); tryAt(width - left, b); }
       place(node, px, py);
     });
   }
+
+  /** How many speeds the player has. From the third on, a phone shows the button beside the map. */
+  setSpeeds(count: number): void { if (touch) $('#quick').hidden = count < 3; }
 
   setFull(on: boolean): void { if (canFill) setClass($('#full'), 'on', on); }
 
@@ -404,6 +422,7 @@ export class Hud {
     }
     if (touch) {
       setText($('#health span'), percent(Math.max(0, g.tc.hp / g.tc.maxHp)));
+      setClass($('#health'), 'worn', g.tc.hp < g.tc.maxHp * 0.7);
       setClass($('#health'), 'urgent', g.tc.hp < g.tc.maxHp * 0.35);
       this.selectors.forEach((b, i) => {
         b.hidden = i >= g.banners.length;
@@ -413,8 +432,10 @@ export class Hud {
     this.updateRaid(g, state.speed);
     this.updatePath(g);
     this.updateStatus(g, state.speed);
-    setText($('#speed'), `${Number.isInteger(state.speed) ? state.speed : decimal(state.speed)}×`);
-    setClass($('#speed'), 'on', state.speed > 1);
+    for (const b of this.speeds) {
+      setText(b, `${short(state.speed)}×`);
+      setClass(b, 'on', state.speed > 1);
+    }
     setText($('#run-legacy'), format(g.legacy));
     ACTIONS.forEach((a, i) => {
       const b = this.actions[i], cost = a.cost(g), locked = a.locked?.(g) ?? false, ready = !locked && cost !== null && g.canPay(cost);
@@ -423,6 +444,11 @@ export class Hud {
       const working = a.id === 'age' && g.wonder.left > 0;
       setHtml($('i', b), locked ? icon('lock', 2) : cost ? (touch ? shortCost(cost, g) : costHtml(cost, g)) : working && touch ? percent(nextPart(g)) : '');
       setHtml($('.art', b), a.art(g));
+      if (a.count) {
+        const badge = $('.batch', b), count = a.count(g);
+        badge.hidden = count === 1;
+        setText(badge, `×${count}`);
+      }
       if (touch) setClass(b, 'dense', !!cost && Object.keys(cost).length > 1 && Object.values(cost).some(n => n >= 1000));
       setClass(b, 'wonder', a.id === 'age' && inWonder(g));
       setClass(b, 'working', working);

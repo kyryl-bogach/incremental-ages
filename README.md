@@ -4,7 +4,7 @@ An incremental game with a medieval economy. Each site that you work is a site t
 
 **Play it: [incrementalages.bogach.es](https://incrementalages.bogach.es)** (in English and Spanish)
 
-![Three squads defend the distant sites, and red signs warn of the next raid](docs/screenshots/raid.webp)
+![Squads defend the desert, and red signs warn of the next raid](docs/screenshots/raid.webp)
 
 Gather food, wood and gold. Advance through four ages. Place your banners before each raid arrives.
 Then build the Wonder of the land and defeat the lord of war who comes to destroy it.
@@ -21,6 +21,10 @@ When the town falls, spend the Legacy that you earned in a permanent tree, and g
 |---|---|---|
 | ![Title screen](docs/screenshots/title.webp) | ![Start of a run](docs/screenshots/start.webp) | ![Legacy tree](docs/screenshots/tree.webp) |
 
+| The five lands | The Great Khan |
+|---|---|
+| ![The five lands of the campaign](docs/screenshots/campaign.webp) | ![The Great Khan attacks the castle](docs/screenshots/boss.webp) |
+
 ## On a phone
 
 Hold the phone upright or sideways. You can turn it during a run.
@@ -34,9 +38,9 @@ On an iPhone, use Share and then Add to Home Screen to hide the browser bars.
 The browser saves the run while you play. If the phone closes the page, the title offers to continue.
 After the first visit the game also works without a connection.
 
-| Upright | A decree | Sideways |
-|---|---|---|
-| ![The game on an upright phone](docs/screenshots/phone-upright.webp) | ![The choice of a decree](docs/screenshots/phone-decree.webp) | ![The game on a phone held sideways](docs/screenshots/phone.webp) |
+| Upright | A decree | The lands | Sideways |
+|---|---|---|---|
+| ![The game on an upright phone](docs/screenshots/phone-upright.webp) | ![The choice of a decree](docs/screenshots/phone-decree.webp) | ![The campaign on a phone](docs/screenshots/phone-map.webp) | ![The game on a phone held sideways](docs/screenshots/phone.webp) |
 
 ## Run it
 

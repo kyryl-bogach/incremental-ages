@@ -1,3 +1,4 @@
+import { seconds } from '../clock.ts';
 import { LANGUAGE } from '../language.ts';
 
 // Use the same controls on tablets so that no action needs a mouse.
@@ -27,13 +28,17 @@ export function format(n: number, whole = 10_000): string {
   let v = Math.floor(n), i = 0;
   if (v < whole) return String(v);
   while (v >= 999.5 && i < UNITS.length - 1) { v /= 1000; i++; }
-  return v >= 10_000 ? v.toExponential(1) : decimal(v).replace(/[.,]0$/, '') + UNITS[i];
+  return v >= 10_000 ? v.toExponential(1) : short(v) + UNITS[i];
 }
 export function decimal(n: number): string {
   if (n >= 100) return String(Math.round(n));
   const text = n.toFixed(1);
   return LANGUAGE === 'es' ? text.replace('.', ',') : text;
 }
+/** A decimal only when it says something: 2, not 2.0. */
+export const short = (n: number): string => decimal(n).replace(/[.,]0$/, '');
+/** A time of the simulation, in the seconds of the player at normal speed. */
+export const duration = (time: number): string => `${short(seconds(time))} s`;
 /** A rate keeps its decimals only while it is small. */
 export const rate = (n: number): string => (n < 100 ? decimal(n) : format(n));
 export const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);

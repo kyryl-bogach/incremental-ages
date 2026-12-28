@@ -319,7 +319,7 @@ const ICONS = {
   food: ['....kLk....', '..kkLYLkk..', '.kLYkLkYLk.', '.kYLYkYLYk.', '..kYLYLYk..', '.kLkYLYkLk.', '.kYLkYkLYk.', '..kYLYLYk..', '...kkYkk...', '....kyk....', '....kyk....', '....kkk....'],
   wood: ['...kkkkkkk..', '..ktkWWWWWk.', '.ktWtkWWWwk.', '.kWtWkwwwwk.', 'kkktkkkkkkkk', 'ktkWWWktkWWk', 'tWtkWktWtkWk', 'WtWkwkWtWkwk', 'ktkwwwktkwwk', '.kkkkkkkkkk.'],
   coin: ['...kkkkk...', '..kLLLYYk..', '.kLYYYYYyk.', 'kLYYkkkYYyk', 'kLYkLYYyYyk', 'kLYkYYYyYyk', 'kYYkYYyyYyk', 'kYYYkkkYYyk', '.kYYYYYyyk.', '..kyyyyyk..', '...kkkkk...'],
-  legacy: ['.k...k...k.', 'kLk.kLk.kLk', 'kYkkkYkkkYk', 'kYLkLYLkLYk', 'kYYLYYYLYYk', 'kYYYYYYYYyk', 'kYRYYBYYRyk', 'kyYYYYYYyyk', 'kkkkkkkkkkk'],
+  legacy: ['.....k.....', '....kck....', '....kck....', 'kkkkcnckkkk', 'kBccnnncbBk', '.kBcnnnbBk.', '..kBcncBk..', '..kcBcBbk..', '.kcBbkbBbk.', '.kbbk.kbbk.', '.kkk...kkk.'],
   tools: ['.kkkkkkk...', 'kEEEEEEek..', 'kEEEEEEeek.', '.kkktkkkek.', '...kWk..kk.', '...kWk.....', '...kWk.....', '...kWk.....', '...kwk.....', '...kwk.....', '...kkk.....'],
   sword: ['........kkk', '.......kEEk', '......kEnEk', '.....kEnEk.', '....kEnEk..', '.kkkEnEk...', '.kYkkEk....', '..kYYk.....', '.kWkYYk....', 'kWWk.kk....', 'kkk........'],
   shield: ['kkkkkkkkkkk', 'kcBBBYBBBbk', 'kcBBBYBBBbk', 'kcBBYLYBBbk', 'kYYYLLLYYYk', 'kcBBYLYBBbk', 'kcBBBYBBbbk', '.kBBBYBBbk.', '..kBBYBbk..', '...kkYkk...', '.....k.....'],

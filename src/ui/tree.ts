@@ -1,13 +1,12 @@
 import { t } from '../language.ts';
-import { seconds } from '../clock.ts';
 import { AGES, baseMods, CIVS, CROWNS, TREE, type Mods, type TreeNode } from '../sim/data.ts';
 import { buy, canBuy, isUnlocked, levelOf, nextCost, type Meta, type Purse } from '../sim/meta.ts';
 import { icon } from '../render/sprites.ts';
 import { fit, picture } from './art.ts';
-import { $, decimal, format, touch } from './dom.ts';
+import { $, duration, format, short, touch } from './dom.ts';
 import { crownCost, hasCrowns, legacyCost, on, show } from './screen.ts';
 
-const times = (n: number) => `×${n < 1000 ? decimal(n) : format(n)}`, plus = (n: number) => `+${Math.round(n)}`, duration = (n: number) => `${decimal(seconds(n))} s`;
+const times = (n: number) => `×${n < 1000 ? short(n) : format(n)}`, plus = (n: number) => `+${Math.round(n)}`;
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 /** What each number of the rules means for the player. */
 const FIELDS: Partial<Record<keyof Mods, [label: string, format: (n: number) => string]>> = {

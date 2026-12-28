@@ -2,9 +2,8 @@ import { AWAY, CARAVAN, ERA, RESOURCES } from '../sim/data.ts';
 import { modsFor, type Meta } from '../sim/meta.ts';
 import { icon } from '../render/sprites.ts';
 import { t } from '../language.ts';
-import { seconds } from '../clock.ts';
 import { RESOURCE_ICON } from './art.ts';
-import { $, decimal, format, rate, touch } from './dom.ts';
+import { $, duration, format, rate, touch } from './dom.ts';
 
 // What all the screens share. A screen covers the map and has buttons with `data-go`.
 
@@ -37,6 +36,6 @@ export const hasCrowns = (meta: Meta): boolean => meta.era > 0 || meta.crowns > 
 /** What the conquered land number `order` pays, in runs and while the player is away. */
 export function tributeHtml(meta: Meta, order: number): string {
   const goods = CARAVAN.amount * CARAVAN.growth ** order * modsFor(meta).tributeRate, legacy = AWAY.perHour * AWAY.growth ** order * ERA.legacy ** meta.era;
-  return `<span class="goods">${RESOURCES.map((r) => icon(RESOURCE_ICON[r], 2)).join('')}<b>+${format(goods)}</b> ${t(`cada ${decimal(seconds(CARAVAN.every))} s`, `every ${decimal(seconds(CARAVAN.every))} s`)}</span>
+  return `<span class="goods">${RESOURCES.map((r) => icon(RESOURCE_ICON[r], 2)).join('')}<b>+${format(goods)}</b> ${t(`cada ${duration(CARAVAN.every)}`, `every ${duration(CARAVAN.every)}`)}</span>
     <span class="goods">${icon('legacy', 2)}<b>+${rate(legacy).replace(/[.,]0$/, '')}</b> ${t('por hora, también sin jugar', 'per hour, even while away')}</span>`;
 }

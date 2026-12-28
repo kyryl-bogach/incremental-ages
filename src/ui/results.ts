@@ -2,7 +2,7 @@ import './results.css';
 import { t } from '../language.ts';
 import { seconds } from '../clock.ts';
 import { icon } from '../render/sprites.ts';
-import { BOSS_NAME, ENEMY, LANDS, RESOURCES, STAGES, TC, TREE, TROOP_KINDS, TROOPS, type TroopKind } from '../sim/data.ts';
+import { BOSS_NAME, ENEMY, LANDS, RESOURCES, STAGES, TC, TREE, TROOP_KINDS, TROOPS, WONDER, type TroopKind } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
 import { canBuy, canStartEra, isUnlocked, nextCost, type Meta } from '../sim/meta.ts';
@@ -42,8 +42,13 @@ function lesson(g: Game): string {
     const boss = g.enemies.find((e) => ENEMY[e.kind].boss);
     return boss ? t(`${capital(who)} resistió con un ${percent(boss.hp / boss.maxHp)} de su vida${boss.lives > 1 ? ', y aún podía levantarse' : ''}.`, `${who} held on with ${percent(boss.hp / boss.maxHp)} health${boss.lives > 1 ? ', and could still rise again' : ''}.`) : '';
   }
-  if (left > 0) return t(`A «${STAGES[stage].name}» le faltaban ${Math.ceil(seconds(left))} segundos de obra.`, `“${STAGES[stage].name}” needed ${Math.ceil(seconds(left))} more seconds of work.`);
-  if (stage === STAGES.length - 1) {
+  const near = g.enemies.filter((e) => Math.hypot(e.x - TC.x, e.y - TC.y) < 200), answer = near.filter((e) => e.wave === 0).length;
+  if (answer > 0 && answer * 2 >= near.length) return t('La horda responde a cada fase de la Maravilla. Prepara el ejército antes de pagar la siguiente.', 'The horde answers to each stage of the Wonder. Prepare your army before you pay for the next one.');
+  if (left > 0 && left < WONDER.time / 2) {
+    const n = Math.ceil(seconds(left)), { name } = STAGES[stage];
+    return t(`${n === 1 ? 'Faltaba 1 segundo' : `Faltaban ${n} segundos`} para terminar «${name}».`, `You were ${n} ${n === 1 ? 'second' : 'seconds'} away from “${name}”.`);
+  }
+  if (stage === STAGES.length - 1 && left === 0) {
     const part = nextPart(g), price = part < 0.2 ? '' : t(` Tenías el ${percent(part)} del precio.`, ` You had ${percent(part)} of the price.`);
     return t('A la Maravilla le faltaba una sola fase.', 'The Wonder was one stage away.') + price;
   }
@@ -62,6 +67,8 @@ const confetti = () => `<div class="confetti">${Array.from({ length: 34 }, (_, i
 
 export function showResults(g: Game, meta: Meta, outcome: Outcome, go: ResultActions): void {
   const { elapsed, feats, previousBest, bonus, conquered } = outcome, won = g.over === 'victory', { name } = g.place;
+  // The speeds are a list of rewards in main.ts. This one comes with the first conquest of the save.
+  const faster = conquered && meta.wins === 1;
   const next = LANDS[g.land + 1], marches = outcome.army !== null && next !== undefined, era = won && !next && canStartEra(meta);
   const canSpend = TREE.some((n) => canBuy(meta, n)), record = g.cleared > previousBest, travels = meta.conquered > 0 || meta.era > 0;
   const time = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`;
@@ -79,8 +86,9 @@ export function showResults(g: Game, meta: Meta, outcome: Outcome, go: ResultAct
     <div class="sheet result${won ? ' won' : ''}">${head}
       <div class="gain">${icon('legacy', 5)}<b>+0</b><span>${t('de Legado', 'Legacy')}</span>${conquered ? `<strong class="bonus" hidden>${t('Primera conquista', 'First conquest')} +${format(bonus)}</strong>` : ''}</div>
       ${conquered ? `<div class="pays"><b>${t('Su tributo es tuyo', 'Its tribute is yours')}</b>${tributeHtml(meta, g.land)}</div>` : ''}
+      ${faster ? `<p class="faster">${icon('boot', 2)}${t('Nueva velocidad: 2×', 'New speed: 2×')}</p>` : ''}
       <dl>${stat(t('Asaltos superados', 'Raids cleared'), g.cleared, won ? '' : record ? t('¡récord!', 'record!') : previousBest === 0 ? '' : t(`récord ${previousBest}`, `best ${previousBest}`))}${stat(t('Enemigos vencidos', 'Enemies defeated'), format(g.kills))}${stat(t('Duración', 'Time'), time)}</dl>
-      ${feats.length ? `<div class="news">${feats.map((f) => `<p>${picture(f.icon, 2)}${f.name}<span class="cost">${icon('legacy', 2)}+${format(f.reward)}</span></p>`).join('')}</div>` : ''}
+      ${feats.length ? `<div class="news">${[...feats].sort((a, b) => b.reward - a.reward).map((f) => `<p>${picture(f.icon, 2)}${f.name}<span class="cost">${icon('legacy', 2)}+${format(f.reward)}</span></p>`).join('')}</div><p class="more"></p>` : ''}
       ${canSpend ? '' : `<p>${nearMiss(meta)}</p>`}
       <div class="buttons">
         ${marches ? `<button class="btn big primary march" data-go="play" data-first>${fit(`land-${next.id}`, touch ? 42 : 84)}<span>${t(`Marchar a ${next.name}`, `March to ${next.name}`)}<small>${t(`Contigo van ${outcome.army} tropas y tus decretos`, `${outcome.army} troops and your decrees go with you`)}</small></span></button>`
@@ -90,6 +98,17 @@ export function showResults(g: Game, meta: Meta, outcome: Outcome, go: ResultAct
         ${travels ? `<button class="btn big" data-go="campaign">${t('Mapa', 'Map')}</button>` : ''}
         <button class="btn big" data-go="feats">${t('Hazañas', 'Feats')} ${meta.feats.length}/${FEATS.length}</button></div>
     </div>`, `over${won ? ' victory' : ''}`);
+
+  const list = el.querySelector<HTMLElement>('.news'), more = el.querySelector<HTMLElement>('.more');
+  if (list && more) {
+    // The layout decides how many feats fit, so the count comes from the page.
+    const tell = () => {
+      const end = list.getBoundingClientRect().bottom, n = [...list.children].filter((it) => it.getBoundingClientRect().bottom > end + 6).length;
+      more.textContent = n > 0 ? t(`y ${n} más`, `and ${n} more`) : '';
+    };
+    list.addEventListener('scroll', tell, { passive: true });
+    new ResizeObserver(tell).observe(list);
+  }
 
   const counter = $('.gain b', el), extra = el.querySelector<HTMLElement>('.bonus'), start = performance.now() + (won ? 700 : 0), LENGTH = 900, PAUSE = 450;
   const ease = (ms: number) => 1 - (1 - Math.max(0, Math.min(1, ms / LENGTH))) ** 3;
