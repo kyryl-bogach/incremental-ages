@@ -1,5 +1,6 @@
 import { Texture } from 'pixi.js';
-import { CREATURES } from './creatures.ts';
+import { BUILDINGS } from './buildings.ts';
+import { CREATURES, fighter, STRIKE, SWAY, WINDUP } from './creatures.ts';
 import { INK, Pixels, RAMP, sequence } from './pixels.ts';
 import { EMBLEM_ART, WONDER_ART } from './wonder.ts';
 import { registerNature } from './nature.ts';
@@ -26,70 +27,128 @@ function villager(frame: number, tool: Tool): Pixels {
 }
 
 function legs(p: Pixels, x: number, y: number, frame: number, c: string): void {
-  const [a, b] = [[0, 0], [-1, 1], [0, 0], [1, -1]][frame];
-  p.rect(x + a, y, 2, 3 - (frame === 1 ? 1 : 0), c).rect(x + 3 + b, y, 2, 3 - (frame === 3 ? 1 : 0), INK);
+  const step = SWAY[frame];
+  p.rect(x - step, y, 2, 3 - (frame === 1 ? 1 : 0), c).rect(x + 3 + step, y, 2, 3 - (frame === 3 ? 1 : 0), INK);
 }
 
 /** The armour of each age: leather, iron, steel, and gold. The blue of the kingdom stays in all of them. */
 const HELMET: (readonly string[])[] = [bark, stone, stone, gold], PLATE: (readonly string[])[] = [linen, blue, stone, marble];
 
 function soldier(frame: number, age: number): Pixels {
-  const p = new Pixels(22, 26), helmet = HELMET[age], late = age > 1;
-  p.rect(18, 2, 1, 22, bark[3]).rect(17, 3, 3, age ? 3 : 1, stone[4]).dot(18, 1, stone[4]).dot(18, 6, stone[3]);
-  if (age === 3) p.rect(19, 7, 3, 4, red[2]).rect(19, 7, 3, 1, red[3]);
+  const p = fighter(frame, 22, 26, 16), helmet = HELMET[age], late = age > 1;
+  if (frame < WINDUP) {
+    p.rect(18, 2, 1, 22, bark[3]).rect(17, 3, 3, age ? 3 : 1, stone[4]).dot(18, 1, stone[4]).dot(18, 6, stone[3]);
+    if (age === 3) p.rect(19, 7, 3, 4, red[2]).rect(19, 7, 3, 1, red[3]);
+  }
   legs(p, 8, 21, frame, late ? stone[2] : bark[1]);
+  p.lean(frame, 1);
   p.block(7, 14, 8, 7, PLATE[age]).rect(10, 14, 2, 7, late ? blue[2] : linen[2]).rect(7, 18, 8, 1, age ? gold[1] : bark[1]);
   if (late) p.rect(6, 14, 3, 2, PLATE[age][3]).rect(13, 14, 3, 2, PLATE[age][1]);
   p.ball(11, 9, 4, 4, helmet, 0.12).rect(7, 10, 8, 1, helmet[3]).rect(9, 11, 5, 3, skin[1]).dot(12, 11, INK);
   if (age) p.rect(8, 13, 6, 1, stone[1]).rect(10, 5 - age, 2, age + 1, red[2]).dot(10, 5 - age, red[3]);
   if (age === 3) p.rect(7, 2, 3, 3, red[2]).rect(6, 3, 1, 3, red[1]);
+  if (frame >= WINDUP) {
+    const back = frame === WINDUP, x = back ? 23 : 34, y = back ? 11 : 15;
+    p.line(x - 22, back ? 19 : 15, x, y, bark[3]).line(x - 22, back ? 20 : 16, x, y + 1, bark[1]);
+    p.rect(x - 2, y, 3, 2, stone[3]).line(x - 2, y, x + 1, y - (back ? 1 : 0), stone[4]);
+    if (age) p.rect(x - 2, y - 1, 2, 1, stone[4]).dot(x - 2, y + 2, stone[2]);
+    if (age === 3) p.rect(x - 6, y + (back ? 4 : 2), 4, 3, red[2]).rect(x - 6, y + (back ? 4 : 2), 4, 1, red[3]);
+    if (back) p.rect(9, 15, 4, 3, skin[1]).rect(9, 15, 4, 1, skin[2]);
+    else p.rect(14, 16, 5, 2, PLATE[age][2]).rect(18, 15, 3, 3, skin[1]).rect(18, 15, 3, 1, skin[2]);
+    p.shift(back ? 8 : 0, 0);
+  }
   if (age === 0) p.ball(7, 17, 3, 3, bark, 0.1).dot(7, 17, stone[3]);
   else p.ball(7, 17, 4, 5, blue, 0.05).rect(6, 13, 2, 9, gold[2]).rect(4, 16, 6, 2, gold[2]);
   if (age === 3) p.rect(4, 12, 6, 1, gold[3]).rect(3, 13, 1, 6, gold[3]);
-  p.rect(16, 16, 3, 2, skin[1]);
+  if (frame < WINDUP) p.rect(16, 16, 3, 2, skin[1]);
   return p.outline();
 }
 
 function archer(frame: number, age: number): Pixels {
-  const p = new Pixels(22, 24), late = age > 1;
-  p.block(2, 9, 3, 8, bark).rect(2, 7, 1, 2, linen[2]).rect(4, 6, 1, 3, red[2]);
+  const p = fighter(frame, 22, 24, 8), late = age > 1;
+  const draw = frame === WINDUP;
   legs(p, 8, 19, frame, bark[1]);
+  p.lean(frame, 1);
+  p.block(2, 9, 3, 8, bark).rect(2, 7, 1, 2, linen[2]).rect(4, 6, 1, 3, red[2]);
   p.block(6, 12, 8, 7, late ? PLATE[age] : leaf).rect(6, 16, 8, 1, bark[1]).rect(6, 12, 8, 1, blue[2]);
   p.ball(10, 7, 5, 5, blue, 0.05).rect(9, 6, 5, 5, skin[1]).dot(12, 8, INK).rect(8, 5, 6, 1, blue[3]);
   if (late) p.rect(7, 3, 7, 2, HELMET[age][3]).rect(7, 5, 7, 1, HELMET[age][1]);
   else p.line(6, 3, 2, 1, red[2]);
+  if (frame >= WINDUP) {
+    p.rect(13, 12, 8, 2, skin[1]).rect(16, 12, 2, 2, bark[1]);
+    if (late) {
+      p.rect(10, 12, 15, 2, bark[3]).rect(10, 13, 15, 1, bark[1]).rect(13, 13, 3, 2, skin[1]);
+      const tip = draw ? 19 : 21, string = draw ? 12 : 20;
+      for (const y of [5, 17]) {
+        p.line(tip, y, 23, 11, HELMET[age][3]).line(tip - 1, y, string, 11, linen[2]);
+      }
+    } else {
+      const tip = 17, string = draw ? 11 : tip;
+      p.line(tip, 3, 21, 8, bark[4]).line(21, 8, 21, 14, bark[4]).line(21, 14, tip, 19, bark[4]);
+      p.line(tip, 4, string, 11, linen[2]).line(tip, 18, string, 11, linen[2]);
+      if (draw) p.rect(4, 11, 7, 2, skin[1]).rect(4, 11, 3, 2, blue[2]);
+      else p.line(6, 13, 0, 10, blue[2]).line(6, 14, 0, 11, blue[1]).rect(-2, 9, 3, 2, skin[1]);
+      p.rect(19, 11, 3, 2, skin[1]);
+    }
+    if (draw) p.line(11, 11, 28, 11, linen[2]).rect(26, 10, 2, 3, stone[3]).dot(28, 11, stone[4]).rect(10, 11, 3, 1, red[2]);
+    return p.outline();
+  }
   p.rect(13, 13, 4, 2, skin[1]);
   if (late) p.rect(12, 14, 9, 2, bark[3]).line(18, 9, 18, 20, HELMET[age][3]).line(17, 9, 14, 14, linen[2]).line(17, 20, 14, 15, linen[2]);
   else p.line(16, 5, 19, 9, bark[4]).line(19, 9, 19, 17, bark[4]).line(19, 17, 16, 21, bark[4]).line(16, 6, 16, 20, linen[2]).line(12, 13, 20, 13, stone[4]);
   return p.outline();
 }
 
+function lance(p: Pixels, frame: number, hand: string, enemy: boolean): void {
+  const x = enemy ? 20 : 21, reach = enemy ? 19 : 22;
+  if (frame === WINDUP) {
+    p.line(x - 3, 21, x + 9, -5, bark[2]).line(x - 4, 21, x + 8, -5, bark[4]);
+    p.line(x + 7, -2, x + 10, -9, stone[4]).line(x + 8, -2, x + 10, -7, stone[3]);
+    p.rect(x - 2, 11, 5, 3, hand).rect(x - 2, 14, 5, 1, INK);
+  } else {
+    const tip = x + 6 + reach;
+    p.rect(x - 4, 16, reach + 9, 4, INK).rect(x - 4, 17, reach + 9, 1, bark[4]).rect(x - 4, 18, reach + 9, 1, bark[2]);
+    p.rect(tip - 4, 16, 5, 3, stone[3]).line(tip - 4, 16, tip + 2, 17, stone[4]).dot(tip + 1, 18, stone[2]);
+    p.rect(x - 1, 14, 6, 3, enemy ? hide[2] : stone[2]).rect(x + 3, 15, 6, 4, INK);
+    p.rect(x + 4, 16, 4, 3, hand).rect(x + 4, 16, 4, 1, enemy ? skin[2] : stone[4]);
+  }
+}
+
 function rider(frame: number, age: number): Pixels {
-  const p = new Pixels(40, 38), step = [0, 1, 0, -1][frame], late = age > 2;
+  const p = fighter(frame, 40, 38, 16, 12), step = SWAY[frame], late = age > 2;
   for (const [x, o] of [[9, step], [13, -step], [24, step], [28, -step]]) p.rect(x + o * 2, 27, 2, 7, linen[0]).rect(x + o * 2, 33, 3, 2, INK);
   p.ball(19, 23, 11, 6, linen).ball(30, 17, 4, 7, linen, 0.05).ball(33, 13, 5, 3, linen, 0.1).rect(28, 8, 2, 3, linen[1]).dot(33, 12, INK);
   p.rect(26, 10, 2, 9, bark[1]).line(8, 21, 4, 30, bark[1]).line(7, 21, 3, 29, bark[1]);
   p.rect(12, 18, 15, 8, late ? gold[1] : blue[1]).rect(12, 18, 15, 1, gold[2]).rect(13, 19, 13, 5, blue[2]).rect(18, 19, 2, 5, gold[2]).rect(16, 21, 6, 1, gold[2]);
   if (late) p.rect(30, 9, 5, 3, gold[2]).rect(30, 9, 5, 1, gold[3]);
+  p.lean(frame, 1, 2);
   p.block(14, 10, 8, 9, late ? marble : stone).rect(17, 10, 2, 9, blue[2]);
   p.ball(18, 6, 4, 4, late ? gold : stone, 0.12).rect(18, 6, 4, 2, INK).rect(16, 0, 2, 3, red[2]).rect(13, 1, 3, 2, late ? red[3] : red[2]);
-  p.line(12, 20, 38, 6, bark[3]).line(12, 21, 37, 7, bark[2]).rect(36, 5, 3, 2, stone[4]).rect(20, 14, 4, 2, stone[3]);
+  if (frame >= WINDUP) lance(p, frame, stone[3], false);
+  else p.line(12, 20, 38, 6, bark[3]).line(12, 21, 37, 7, bark[2]).rect(36, 5, 3, 2, stone[4]).rect(20, 14, 4, 2, stone[3]);
   return p.outline();
 }
 
 function raider(frame: number): Pixels {
-  const p = new Pixels(22, 22);
+  const p = fighter(frame, 22, 22, 12, 8);
   legs(p, 8, 17, frame, hide[0]);
+  p.lean(frame, 1);
   p.block(6, 11, 9, 6, hide).rect(6, 11, 9, 2, hide[3]).rect(6, 15, 9, 1, red[1]);
   p.ball(10, 7, 5, 5, hide, 0.05).rect(8, 6, 6, 4, skin[0]).rect(8, 8, 6, 2, red[2]).rect(12, 8, 2, 2, red[1]).dot(10, 6, INK).dot(12, 6, '#fff2bd');
   p.dot(5, 2, linen[1]).dot(5, 3, linen[2]).dot(6, 4, linen[1]).dot(15, 2, linen[1]).dot(15, 3, linen[2]).dot(14, 4, linen[1]);
   const y = 12 + (frame % 2);
-  p.rect(14, y, 3, 2, skin[0]).line(17, y + 4, 17, y - 7, bark[2]).rect(18, y - 7, 3, 5, stone[3]).rect(20, y - 6, 1, 3, stone[4]);
+  if (frame === WINDUP) {
+    p.line(14, 12, 18, 7, skin[0]).line(15, 12, 19, 7, skin[1]).line(19, 10, 13, -2, bark[3]);
+    p.shape([13, -2, 16, -6, 19, -1, 15, 2], stone).line(16, -6, 19, -2, stone[4]).rect(16, 6, 3, 3, skin[1]);
+  } else if (frame === STRIKE) {
+    p.rect(14, 11, 6, 3, hide[3]).line(16, 11, 28, 14, bark[3]).rect(19, 11, 3, 3, skin[1]);
+    p.shape([24, 13, 28, 14, 29, 18, 23, 17], stone).line(23, 16, 28, 17, stone[4]);
+  } else p.rect(14, y, 3, 2, skin[0]).line(17, y + 4, 17, y - 7, bark[2]).rect(18, y - 7, 3, 5, stone[3]).rect(20, y - 6, 1, 3, stone[4]);
   return p.outline();
 }
 
 function outrider(frame: number): Pixels {
-  const p = new Pixels(38, 34), stride = [0, 3, 0, -3][frame], y = frame % 2;
+  const p = fighter(frame, 38, 34, 16, 12), stride = SWAY[frame] * 3, y = frame < WINDUP ? frame % 2 : 0;
   for (const [x, step] of [[9, stride], [13, -stride], [22, stride], [25, -stride]]) {
     p.line(x, 21, x + step, 30, hide[1]).line(x + 1, 21, x + step + 1, 30, hide[2]).rect(x + step, 30, 3, 2, INK);
   }
@@ -97,16 +156,19 @@ function outrider(frame: number): Pixels {
   p.line(8, 19, 1, 25 + y, INK).line(8, 20, 2, 26 + y, INK).rect(24, 10, 3, 9, INK);
   p.rect(28, 8, 2, 3, hide[2]).dot(31, 12, linen[2]).rect(33, 11, 1, 5, red[2]);
   p.rect(11, 17, 12, 6, red[1]).rect(11, 21, 12, 2, red[3]).rect(15, 17, 3, 8, hide[0]);
+  p.lean(frame, 1, 2);
   p.block(12, 10 + y, 9, 8, hide).ball(16, 7 + y, 5, 5, hide, 0.1);
   p.rect(15, 6 + y, 6, 3, skin[1]).dot(19, 7 + y, INK).rect(12, 9 + y, 10, 3, red[2]);
   p.line(12, 10 + y, 2, 6 - y, red[3]).line(12, 11 + y, 2, 7 - y, red[2]);
-  p.line(15, 19 + y, 34, 3 + y, bark[3]).line(30, 6 + y, 35, 2 + y, stone[4]).rect(19, 14 + y, 4, 3, skin[1]);
+  if (frame >= WINDUP) lance(p, frame, skin[1], true);
+  else p.line(15, 19 + y, 34, 3 + y, bark[3]).line(30, 6 + y, 35, 2 + y, stone[4]).rect(19, 14 + y, 4, 3, skin[1]);
   return p.outline();
 }
 
 function warlord(frame: number): Pixels {
-  const p = new Pixels(36, 40), y = frame % 2, stride = [0, 2, 0, -2][frame];
+  const p = fighter(frame, 36, 40, 24, 16), y = frame % 2, stride = SWAY[frame] * 2;
   for (const x of [10 + stride, 19 - stride]) p.block(x, 29, 5, 8, stone).rect(x, 36, 6, 2, hide[0]);
+  p.lean(frame);
   p.block(8, 17 + y, 17, 15, red).rect(8, 26 + y, 17, 3, hide[0]).rect(15, 26 + y, 4, 3, gold[2]);
   p.ball(16, 12 + y, 8, 8, stone).rect(11, 11 + y, 13, 6, hide[0]).rect(12, 12 + y, 10, 2, red[3]);
   p.rect(16, 6 + y, 3, 10, gold[2]).rect(9, 9 + y, 15, 2, gold[1]).rect(13, 16 + y, 9, 4, hide[1]);
@@ -116,38 +178,36 @@ function warlord(frame: number): Pixels {
     p.ball(x, 19 + y, 5, 4, stone, 0.1).rect(x - 4, 20 + y, 9, 2, gold[1]);
   }
   p.ball(9, 26 + y, 7, 7, red).ball(9, 26 + y, 4, 4, gold).ball(9, 26 + y, 2, 2, stone);
-  p.rect(28, 7 + y, 2, 25, bark[3]).rect(30, 5 + y, 4, 9, stone[3]).rect(33, 4 + y, 2, 11, stone[4]);
-  p.rect(27, 7 + y, 4, 4, gold[2]).rect(25, 23 + y, 6, 4, skin[0]);
+  if (frame === WINDUP) {
+    p.limb([25, 19, 5, 32, 16, 5, 31, 10, 4], red).limb([34, 17, 2.6, 24, -6, 2.6], bark);
+    p.shape([24, -6, 29, -11, 34, 0, 27, 1], stone).limb([29, -11, 2, 34, 0, 2], [stone[3], stone[4]]);
+    p.rect(23, -5, 4, 4, gold[2]).orb(31, 10, 3, 2.6, skin);
+  } else if (frame === STRIKE) {
+    p.limb([24, 19, 6, 35, 20, 5], red).limb([29, 18, 2.6, 53, 24, 2.6], bark);
+    p.shape([44, 22, 53, 24, 53, 31, 41, 28], stone).limb([41, 28, 2, 53, 31, 2], [stone[3], stone[4]]);
+    p.rect(47, 21, 4, 4, gold[2]).orb(36, 20, 3, 2.6, skin);
+  } else {
+    p.rect(28, 7 + y, 2, 25, bark[3]).rect(30, 5 + y, 4, 9, stone[3]).rect(33, 4 + y, 2, 11, stone[4]);
+    p.rect(27, 7 + y, 4, 4, gold[2]).rect(25, 23 + y, 6, 4, skin[0]);
+  }
   return p.outline();
 }
 
 function ram(frame: number): Pixels {
-  const p = new Pixels(46, 30);
-  const push = frame % 2;
+  const p = fighter(frame, 46, 30, 16);
+  const push = frame === WINDUP ? -8 : frame === STRIKE ? 16 : frame % 2;
   p.block(6, 14, 30, 10, bark);
   for (let x = 6; x < 36; x += 5) p.rect(x, 14, 1, 10, bark[1]);
-  p.rect(30 + push, 16, 11, 5, bark[3]).rect(30 + push, 20, 11, 1, bark[1]).rect(40 + push, 15, 4, 7, stone[2]).rect(40 + push, 15, 4, 2, stone[4]).rect(43 + push, 17, 2, 3, stone[3]);
+  if (frame === WINDUP) p.rect(-4, 16, 10, 5, bark[2]).rect(-4, 16, 10, 1, bark[4]).block(-4, 16, 2, 5, stone);
+  else {
+    const start = frame === STRIKE ? 33 : 30 + push, length = 41 + push - start;
+    p.rect(start, 16, length, 5, bark[3]).rect(start, 20, length, 1, bark[1]);
+  }
+  p.rect(40 + push, 15, 4, 7, stone[2]).rect(40 + push, 15, 4, 2, stone[4]).rect(43 + push, 17, 2, 3, stone[3]);
+  if (frame === STRIKE) p.rect(34, 16, 22, 1, bark[4]).block(46, 16, 2, 5, stone);
   p.roof(21, 4, 38, 24, 11, [hide[0], hide[1], hide[2], hide[3]]);
   p.rect(13, 8, 5, 4, red[1]).rect(14, 9, 3, 2, red[2]);
-  for (const x of [11, 21, 31]) p.ball(x, 24, 4, 4, bark, 0.05).rect(x - 1, 23, 2, 2, stone[3]).dot(x + (push ? 2 : -2), 24, bark[0]);
-  return p.outline();
-}
-
-function khan(frame: number): Pixels {
-  const p = new Pixels(56, 56);
-  const s = [0, 1, 0, -1][frame];
-  // The horse.
-  for (const [x, o] of [[16, s], [21, -s], [35, s], [40, -s]]) p.rect(x + o, 40, 3, 12, hide[1]).rect(x + o, 50, 4, 3, INK);
-  p.ball(29, 36, 15, 9, hide).ball(44, 26, 6, 9, hide, 0.05).ball(48, 21, 6, 4, hide, 0.1);
-  p.rect(41, 13, 2, 5, hide[2]).dot(48, 20, '#fff2bd').rect(38, 15, 4, 14, INK).line(13, 34, 8, 46, INK).line(14, 34, 9, 47, INK).line(12, 35, 7, 44, INK);
-  p.rect(20, 30, 16, 9, red[1]).rect(20, 30, 16, 2, gold[2]).rect(20, 37, 16, 2, gold[1]);
-  // The banner behind the rider.
-  p.rect(12, 2, 1, 32, bark[3]).rect(1, 4, 11, 12, red[2]).rect(1, 4, 11, 2, red[3]).rect(4, 7, 5, 5, gold[2]).rect(6, 9, 1, 1, red[1]);
-  // The rider.
-  p.block(22, 18, 12, 14, red).rect(22, 24, 12, 2, gold[2]).ball(22, 20, 4, 3, stone, 0.1).ball(34, 20, 4, 3, stone);
-  p.rect(24, 10, 9, 8, skin[0]).rect(24, 10, 3, 6, skin[1]).rect(28, 13, 2, 1, INK).rect(31, 13, 1, 1, INK).rect(27, 16, 6, 4, INK);
-  p.ball(28, 9, 6, 5, gold, 0.05).rect(21, 11, 14, 2, hide[3]).rect(21, 11, 6, 1, linen[2]).rect(28, 1, 1, 4, red[2]).rect(29, 1, 3, 2, red[3]);
-  p.rect(36, 22, 4, 3, skin[0]).line(39, 24, 47, 6, stone[4]).line(40, 24, 48, 7, stone[3]).line(41, 23, 49, 9, stone[2]).rect(37, 23, 5, 1, gold[2]);
+  for (const x of [11, 21, 31]) p.ball(x, 24, 4, 4, bark, 0.05).rect(x - 1, 23, 2, 2, stone[3]).dot(x + (frame < WINDUP && push ? 2 : -2), 24, bark[0]);
   return p.outline();
 }
 
@@ -355,7 +415,7 @@ function fromText(rows: string[]): Pixels {
 }
 
 const PAINT = {
-  villager: () => villager(0, 'axe'), soldier: () => soldier(0, 1), archer: () => archer(0, 1), rider: () => rider(0, 2), raider: () => raider(0), outrider: () => outrider(0), warlord: () => warlord(0), ram: () => ram(0), khan: () => khan(0),
+  villager: () => villager(0, 'axe'), soldier: () => soldier(0, 1), archer: () => archer(0, 1), rider: () => rider(0, 2), raider: () => raider(0), outrider: () => outrider(0), warlord: () => warlord(0), ram: () => ram(0),
   camp, tower: () => tower(2), town: () => town(1), chest, frenzy: flame, flag,
 };
 const painters = new Map<string, () => Pixels>(Object.entries(PAINT));
@@ -366,6 +426,15 @@ for (let i = 0; i < 4; i++) {
   painters.set(`villager-wood-${i}`, () => villager(i, 'axe'));
   painters.set(`villager-gold-${i}`, () => villager(i, 'pick'));
   painters.set(`villager-none-${i}`, () => villager(i, 'none'));
+  painters.set(`town-${i}`, () => town(i));
+  painters.set(`tower-${i}`, () => tower(i));
+  painters.set(`tree-${i}`, () => tree(i));
+  painters.set(`fir-${i}`, () => fir(i));
+  painters.set(`crops-${i}`, () => crops(i));
+  painters.set(`rock-${i}`, () => rock(i));
+  painters.set(`house-${i}`, () => house(i));
+}
+for (let i = 0; i <= STRIKE; i++) {
   for (let age = 0; age < 4; age++) {
     painters.set(`soldier-${age}-${i}`, () => soldier(i, age));
     painters.set(`archer-${age}-${i}`, () => archer(i, age));
@@ -375,20 +444,13 @@ for (let i = 0; i < 4; i++) {
   painters.set(`outrider-${i}`, () => outrider(i));
   painters.set(`warlord-${i}`, () => warlord(i));
   painters.set(`ram-${i}`, () => ram(i));
-  painters.set(`khan-${i}`, () => khan(i));
-  painters.set(`town-${i}`, () => town(i));
-  painters.set(`tower-${i}`, () => tower(i));
-  painters.set(`tree-${i}`, () => tree(i));
-  painters.set(`fir-${i}`, () => fir(i));
-  painters.set(`crops-${i}`, () => crops(i));
-  painters.set(`rock-${i}`, () => rock(i));
-  painters.set(`house-${i}`, () => house(i));
 }
 for (const [name, paint] of Object.entries(CREATURES)) {
   painters.set(name, () => paint(0));
-  for (let i = 0; i < 4; i++) painters.set(`${name}-${i}`, () => paint(i));
+  const frames = name === 'cart' ? 4 : STRIKE + 1;
+  for (let i = 0; i < frames; i++) painters.set(`${name}-${i}`, () => paint(i));
 }
-for (const [name, paint] of Object.entries({ ...EMBLEM_ART, ...WONDER_ART })) painters.set(name, paint);
+for (const [name, paint] of Object.entries({ ...EMBLEM_ART, ...WONDER_ART, ...BUILDINGS })) painters.set(name, paint);
 for (let i = 0; i < 6; i++) painters.set(`monument-${i}`, () => monument(i));
 
 /** A name from the text icons or the painters, such as `coin`, `soldier-3-0` (age 3, frame 0) or `monument-0`. */

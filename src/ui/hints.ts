@@ -1,5 +1,5 @@
 import { t } from '../language.ts';
-import { BOSS_NAME, ENEMY, TC, WONDER } from '../sim/data.ts';
+import { BOSS_NAME, ENEMY, WONDER } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
 import { read, write } from '../store.ts';
 import { touch } from './dom.ts';
@@ -54,17 +54,29 @@ const HINTS: Hint[] = [
   { id: 'learn-banners', text: touch
       ? t('Tienes otro estandarte. Pon uno en cada círculo rojo.', 'You have a new banner. Put one in each red circle.')
       : t('Tienes otro estandarte y el ejército se ha dividido. Pon uno en cada círculo rojo.', 'Your army has split between two banners. Put one in each red circle.'),
-    when: (g) => g.banners.length > 1 && g.next.eta < 14 && g.next.groups.length > 1, done: (g) => g.banners.length > 1 && g.next.groups.length > 1 && g.next.groups.every((it) => it.target < 0 || g.guards(it.target) > 0) },
+    when: (g) => g.banners.length > 1 && g.next.eta < 14 && g.next.groups.length > 1, done: (g) => g.banners.length > 1 && g.next.groups.length > 1 && g.next.groups.every((it) => it.target < 0 || g.guards(it.target).ready + g.guards(it.target).coming > 0) },
 ];
 
 /** What appears later. Each one shows once in the life of a save, in any run, for a short time. */
 interface News { id: string; calm?: true; text: string | ((g: Game) => string); target?: string; when: (g: Game) => boolean; done?: (g: Game) => boolean }
 const NEWS: News[] = [
   { id: 'boss', text: (g) => t(`Vence a tu rival y la tierra es tuya. Lleva todos los estandartes al castillo.`, `Defeat ${BOSS_NAME[g.place.boss]!.replace(/^The/, 'the')} and the land is yours. Bring every banner to the castle.`), when: (g) => g.final },
+  { id: 'strike', text: touch
+      ? t('El jefe prepara un gran ataque. Toca Arenga para romperlo.', 'The boss prepares a great attack. Tap Rally to break it.')
+      : t('El jefe prepara un gran ataque. Pulsa X para romperlo y aturdirlo, o saca a tus tropas de lo rojo.', 'The boss prepares a great attack. Press X to break it and stun him, or take your troops off the red ground.'),
+    target: '#rally', when: (g) => g.strike !== null, done: (g) => g.strike === null },
+  { id: 'glory', calm: true, text: touch
+      ? t('Gloria: cada asalto limpio refuerza a tus tropas. Que no toquen el castillo.', 'Glory: each clean raid makes your troops stronger. Keep the castle safe.')
+      : t('Has ganado Gloria. Cada asalto limpio refuerza a tus tropas y da más Legado. Si tocan el castillo o derriban un edificio, la pierdes.', 'You earned Glory. Each clean raid makes your troops stronger and gives more Legacy. A hit on the castle or a lost building ends it.'),
+    target: '.chip.glory', when: (g) => g.glory > 0 },
+  { id: 'wall', calm: true, text: touch
+      ? t('Con el escudo en el estandarte, tus tropas aguantan más. Se pierde al moverlo.', 'With the shield on a banner, your troops take less damage. Moving it breaks the wall.')
+      : t('Escudo en el estandarte: tus soldados han formado un muro y reciben menos daño. Si lo mueves, tardan un poco en formar otra vez.', 'A shield on the banner: your soldiers formed a wall and take less damage. If you move it, they need a moment to form again.'),
+    when: (g) => g.time > 60 && g.next.n > 2 && g.banners.some((_, i) => g.walled(i) && g.troops.some((it) => g.walls(it) && it.squad === i)) },
   { id: 'ram', text: touch
       ? t('Un ariete va al castillo. Rodéalo con tropas y no avanzará.', 'A ram heads for the castle. Surround it to hold it.')
       : t('Un ariete va hacia el castillo. Lleva allí un estandarte: las tropas que lo rodean lo frenan, y los soldados lo rompen.', 'A ram heads for the castle. Bring a banner: the troops around it hold it back, and soldiers break it.'),
-    when: (g) => g.enemies.some((e) => ENEMY[e.kind].siege && e.target < 0 && Math.hypot(e.x - TC.x, e.y - TC.y) < 420), done: (g) => g.enemies.every((e) => !ENEMY[e.kind].siege) },
+    when: (g) => g.enemies.some((e) => ENEMY[e.kind].siege && e.target < 0 && Math.hypot(e.x - g.town.x, e.y - g.town.y) < 420), done: (g) => g.enemies.every((e) => !ENEMY[e.kind].siege) },
   { id: 'storm', text: touch
       ? t('Ventisca: todos van despacio y el trabajo rinde la mitad.', 'Blizzard: everybody is slow and the work yields half.')
       : t('Ventisca. Todos andan despacio, también la horda, y el trabajo rinde la mitad hasta que pase.', 'Blizzard. Everybody walks slowly, the horde too, and the work yields half until it ends.'), when: (g) => g.storm > 0 },
@@ -80,10 +92,12 @@ const NEWS: News[] = [
       ? t('El Rey acude donde lances la Arenga.', 'The King goes where you Rally.')
       : t('El Rey lucha contigo. Acude al lugar donde lances la Arenga, y vuelve si cae.', 'The King fights with you. He goes where you Rally, and he comes back if he falls.'),
     target: '#rally', when: (g) => g.mods.king > 0 && g.time > 4, done: (g) => g.rally.cooldown > 0 && g.time > 10 },
-  { id: 'passes', text: touch
-      ? t('Aquí los asaltos solo entran por los dos pasos.', 'Raids enter only through the two passes here.')
-      : t('En el desierto los asaltos solo entran por el paso del oeste y el del este. Defiende los pasos.', 'In the desert the raids enter only through the west pass and the east pass. Hold the passes.'),
-    when: (g) => g.place.passes !== undefined && g.time > 4 },
+  ...([
+    ['steppe', 'east', t('Aquí todos los asaltos vienen del este. Pon ahí tus estandartes.', 'Every raid comes from the east here. Move your banners there.')],
+    ['north', 'bridges', t('Los asaltos cruzan el río por dos puentes. Defiéndelos.', 'Raids cross the river on two bridges. Hold the bridges.')],
+    ['desert', 'passes', t('Los asaltos entran por las dos bocas del cañón. Defiéndelas.', 'Raids enter through the two ends of the canyon. Hold them.')],
+    ['horde', 'moat', t('Tres puentes cruzan la lava. Los asaltos al castillo pasan por ellos.', 'Three bridges cross the lava. Raids on the castle must use them.')],
+  ] as const).map(([land, id, text]): News => ({ id, text, when: (g) => g.place.id === land && g.time > 4 })),
   { id: 'caravan', calm: true, text: touch
       ? t('Tus tierras mandan caravanas con recursos.', 'Your lands send caravans with goods.')
       : t('Las tierras conquistadas mandan caravanas con recursos. Cuantas más tierras, más traen.', 'The conquered lands send caravans with goods. More lands bring more.'),

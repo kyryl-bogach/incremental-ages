@@ -1,6 +1,6 @@
 import { PACE } from '../clock.ts';
 import { t } from '../language.ts';
-import { LANDS } from './data.ts';
+import { GLORY, LANDS } from './data.ts';
 import type { Game } from './game.ts';
 import type { Meta } from './meta.ts';
 
@@ -35,6 +35,9 @@ export const FEATS: Feat[] = [
   { id: 'slayer', name: t('Azote de la horda', 'Scourge of the Horde'), desc: t('Vence a 120 enemigos en una partida.', 'Defeat 120 enemies in one run.'), icon: 'ram', reward: 20, done: (g) => g.kills >= 120 },
   { id: 'mason', name: t('Primera piedra', 'First Stone'), desc: t('Termina la primera fase de una Maravilla.', 'Finish the first stage of a Wonder.'), icon: 'wonder', reward: 20, done: (g) => g.wonder.stage >= 1 },
   { id: 'ballista', name: t('Mata gigantes', 'Giant Slayer'), desc: t('Termina la Gran balista.', 'Finish the Great Ballista.'), icon: 'ballista', reward: 30, done: (g) => g.wonder.stage >= 3 },
+  { id: 'breaker', name: t('Rompeataques', 'Attack Breaker'), desc: t('Rompe 3 grandes ataques de un jefe en una partida.', 'Break 3 great attacks of a boss in one run.'), icon: 'horn', reward: 30, done: (g) => g.breaks >= 3 },
+  { id: 'forged', name: t('Decreto legendario', 'Legendary Decree'), desc: t('Une dos decretos en uno legendario.', 'Join two decrees into a legendary one.'), icon: 'crown', reward: 25, done: (g) => g.unions.length > 0 },
+  { id: 'glorious', name: t('Gloria eterna', 'Eternal Glory'), desc: t(`Llega a Gloria ×${GLORY.max}.`, `Reach Glory ×${GLORY.max}.`), icon: 'legacy', reward: 50, done: (g) => g.glory >= GLORY.max },
   { id: 'khan', name: t('El fin del Kan', 'End of the Khan'), desc: t('Conquista El Valle.', 'Conquer The Valley.'), icon: 'khan', reward: 40, done: (g) => won(g) },
   { id: 'monk', name: t('Austero', 'Austere'), desc: t('Conquista una tierra con 25 aldeanos o menos.', 'Conquer a land with 25 villagers or fewer.'), icon: 'food', reward: 60, done: (g) => won(g) && g.villagers.length <= 25 },
   { id: 'blitz', name: t('Guerra relámpago', 'Lightning War'), desc: t('Conquista una tierra en menos de 6 minutos a velocidad normal.', 'Conquer a land in under 6 minutes at normal speed.'), icon: 'boot', reward: 60, done: (g) => won(g) && g.time < 6 * MINUTE },

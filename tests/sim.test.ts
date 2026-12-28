@@ -3,15 +3,15 @@ import { test } from 'node:test';
 import { perSecond, seconds } from '../src/clock.ts';
 import { BAR, parseBar, PHRASES } from '../src/music.ts';
 import {
-  AGES, baseMods, BOSS_CALLS, BOSS_FURY, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, LAST_RAID, MAP, RAID_LEGACY, RAM_HOLD, STAGES, STORM, TC, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES, WONDER, WONDER_AT,
+  AGES, baseMods, BOSS_CALLS, BOSS_FURY, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, LAST_RAID, MAP, RAID_LEGACY, RAM_HOLD, STAGES, STORM, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, UNIONS, WALL, WAVES, WONDER,
   type EnemyKind,
 } from '../src/sim/data.ts';
-import { Game, PLACES, STEP, type Enemy } from '../src/sim/game.ts';
+import { Game, inZone, PLACES, STEP, type Enemy } from '../src/sim/game.ts';
 import { FEATS } from '../src/sim/feats.ts';
 import { awayRate, bank, bankOld, buy, canStartEra, claimFeats, collectAway, eraCrowns, firstConquest, isOpen, isUnlocked, modsFor, newMeta, parseMeta, startEra } from '../src/sim/meta.ts';
 
 const NO_RECORDS = { bestWave: 0, bestAge: 0 };
-const SITES = LANDS[0].sites;
+const SITES = LANDS[0].sites, TOWN = LANDS[0].town;
 const newGame = (change = {}) => new Game({ ...baseMods(), ...change }, NO_RECORDS, 1);
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds / STEP && !g.over; i++) { if (g.offer) g.chooseDecree(0); g.step(); } };
 const rich = (g: Game) => { g.stock = { food: 1e7, wood: 1e7, gold: 1e7 }; };
@@ -319,8 +319,8 @@ test('an order does not take the banner that already covers a target', () => {
   const first = g.order(SITES[3]), second = g.order(SITES[5]);
   assert.notEqual(first, second);
   g.trainTroop('soldier'); g.trainTroop('soldier'); g.trainTroop('soldier'); g.trainTroop('soldier');
-  assert.equal(g.guards(3), 1);
-  assert.equal(g.guards(5), 1);
+  assert.deepEqual(g.guards(3), { ready: 0, coming: 1 });
+  assert.deepEqual(g.guards(5), { ready: 0, coming: 1 });
 });
 
 test('a rich town trains a squad with one order, and the price is the sum of all', () => {
@@ -494,7 +494,7 @@ test('the lands pay Legacy for the time away, with a limit, and never twice', ()
 test('no single hit takes more than a small part of the castle', () => {
   const g = newGame({ startVillagers: 0, enemyDamage: 1e6, towerDamage: 0 });
   g.next.eta = 1e9;
-  invade(g, 'ram', TC.x + 40, TC.y);
+  invade(g, 'ram', TOWN.x + 40, TOWN.y);
   run(g, 0.1);
   assert.ok(Math.abs(g.tc.hp / g.tc.maxHp - (1 - CASTLE_HIT)) < 1e-9);
 });
@@ -502,7 +502,7 @@ test('no single hit takes more than a small part of the castle', () => {
 test('a crowd of enemies cannot take the castle in a moment', () => {
   const g = newGame({ startVillagers: 0, enemyDamage: 1e6, towerDamage: 0 });
   g.next.eta = 1e9;
-  for (let i = 0; i < 30; i++) invade(g, 'raider', TC.x + 40, TC.y).timer = i / 30;
+  for (let i = 0; i < 30; i++) invade(g, 'raider', TOWN.x + 40, TOWN.y).timer = i / 30;
   run(g, 2);
   assert.ok(Math.abs(g.tc.hp / g.tc.maxHp - (1 - CASTLE_HIT - 2 * CASTLE_LOSS)) < 0.05, `${g.tc.hp / g.tc.maxHp}`);
 });
@@ -564,7 +564,7 @@ test('a squad with nothing to do helps the castle', () => {
   g.next.eta = 1e9;
   g.moveBanner(0, { x: 60, y: 60 });
   for (const t of g.troops) Object.assign(t, { x: 60, y: 60 });
-  const ram = invade(g, 'ram', TC.x + 60, TC.y);
+  const ram = invade(g, 'ram', TOWN.x + 60, TOWN.y);
   run(g, 14);
   assert.ok(ram.hp < ram.maxHp);
 });
@@ -668,8 +668,8 @@ test('troops around a ram hold it back', () => {
 test('nobody keeps a boss at the walls away from the castle', () => {
   const g = newGame({ startVillagers: 12, startSoldiers: 1, towerDamage: 0, troopDamage: 0, troopHp: 1e9, enemyDamage: 100 });
   g.next.eta = 1e9;
-  invade(g, 'khan', TC.x + 40, TC.y + 20);
-  for (const it of [...g.villagers, ...g.troops]) Object.assign(it, { x: TC.x + 50, y: TC.y + 20 });
+  invade(g, 'khan', TOWN.x + 40, TOWN.y + 20);
+  for (const it of [...g.villagers, ...g.troops]) Object.assign(it, { x: TOWN.x + 50, y: TOWN.y + 20 });
   run(g, 5);
   assert.ok(g.tc.hp < g.tc.maxHp * 0.9);
 });
@@ -704,17 +704,37 @@ test('a boss calls for help twice, and the Great Khan rises once', () => {
 
 test('each land has six sites that fit on the map, apart from the town and the Wonder', () => {
   const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-  LANDS.forEach(({ id, sites }, land) => {
+  LANDS.forEach(({ id, sites, town }, land) => {
     assert.equal(sites.length, 6);
     assert.deepEqual(sites.slice(0, 3).map((s) => [s.resource, s.rich]), [['food', false], ['wood', false], ['gold', false]], id);
     assert.deepEqual(new Set(sites.slice(3).map((s) => s.resource)).size, 3, id);
     sites.forEach((s, i) => {
       assert.ok(s.x > 90 && s.x < MAP.w - 90 && s.y > 80 && s.y < MAP.h - 80, `${id} ${i}`);
-      assert.ok(d(s, TC) > 130 && d(s, WONDER_AT) > 130, `${id} ${i}`);
+      assert.ok(d(s, town) > 130 && d(s, PLACES[land].wonder) > 130, `${id} ${i}`);
       for (const other of sites.slice(i + 1)) assert.ok(d(s, other) > 170, `${id} ${i}`);
     });
     assert.equal(PLACES[land].camps.length, 6);
   });
+});
+
+test('a walk reaches every place of each land, and never crosses a river or a cliff', () => {
+  LANDS.forEach(({ id, terrain, passes, town }, land) => {
+    const { paths, sites, camps, towers } = PLACES[land];
+    const starts = [...sites, ...(passes ?? [{ x: 0, y: 320 }, { x: 1280, y: 320 }, { x: 640, y: 0 }, { x: 640, y: 640 }])], ends = [town, ...sites, ...camps, ...towers];
+    for (const from of starts) for (const to of ends) {
+      const route = paths.route(from, to);
+      assert.equal(route.at(-1), to, `${id} ${JSON.stringify([from, to])}`);
+      if (terrain) route.slice(1).forEach((p, i) => assert.ok(!paths.blocked(route[i], p), `${id} ${JSON.stringify(route)}`));
+    }
+  });
+});
+
+test('every raid of the north crosses a bridge, and one raid uses all the roads of its land', () => {
+  const north = PLACES[2], bridges = LANDS[2].terrain!.bridges!;
+  for (const from of LANDS[2].passes!) assert.ok(north.paths.route(from, north.town).some((p) => bridges.some((b) => b.y === p.y)));
+  const g = new Game({ ...baseMods(), startSoldiers: 12, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 }, NO_RECORDS, 5, 2);
+  while (g.next.n < 9) { g.callWave(); if (g.offer) g.chooseDecree(0); g.step(); }
+  assert.equal(new Set(g.next.groups.map((it) => it.y)).size, g.next.groups.length);
 });
 
 test('all the raids of the desert enter through its two passes', () => {
@@ -929,4 +949,155 @@ test('a raid counts only after the ones before it', () => {
   beat(1);
   assert.equal(g.cleared, 2);
   assert.deepEqual(g.offer!.map((id) => DECREES.find((d) => d.id === id)!.about), ['work', 'war', 'now']);
+});
+
+/** The final battle, with the boss at a point and nobody else. */
+function duel(land: number, change = {}): { g: Game; boss: Enemy } {
+  const g = new Game({ ...baseMods(), tcHp: 1e9, ...change }, NO_RECORDS, 1, land);
+  g.final = true;
+  const boss = invade(g, LANDS[land].boss, g.town.x + 260, g.town.y);
+  boss.hp = boss.maxHp = 1e12;
+  return { g, boss };
+}
+/** Puts soldiers around a point, with their banner. */
+function squad(g: Game, n: number, x: number, y: number): void {
+  rich(g);
+  g.moveBanner(0, { x, y });
+  while (g.troops.length < n) g.trainTroop('soldier');
+  g.troops.forEach((t, i) => Object.assign(t, { x: x + (i % 4) * 8, y: y + (i % 3) * 8, hp: 1e6, maxHp: 1e6, squad: 0 }));
+}
+const untilStrike = (g: Game) => { for (let i = 0; i < 60 * 40 && !g.strike; i++) g.step(); assert.ok(g.strike, 'the boss never attacked'); };
+
+test('each boss warns before his great attack, and the ones who leave the red ground are safe', () => {
+  LANDS.forEach((_, land) => {
+    const { g, boss } = duel(land);
+    squad(g, 6, boss.x - 60, boss.y);
+    untilStrike(g);
+    assert.ok(g.strike!.left > 1, `${boss.kind} gives no time`);
+    const [out, ...inside] = g.troops, before = out.hp;
+    const { zones } = g.strike!;
+    const hit = inside.some((t) => zones.some((z) => inZone(t, z)));
+    assert.ok(hit, `${boss.kind} aims at nobody`);
+    g.events.length = 0;
+    for (let i = 0; i < 60 * 4 && g.strike; i++) { Object.assign(out, { x: 40, y: 40, hp: before }); g.step(); }
+    const blow = g.events.find((e) => e.type === 'bossStrikes');
+    assert.ok(blow && blow.type === 'bossStrikes' && blow.harmed > 0);
+    assert.equal(out.hp, before);
+  });
+});
+
+test('a Rally on the boss breaks his great attack and stuns him', () => {
+  const { g, boss } = duel(0);
+  squad(g, 6, boss.x - 60, boss.y);
+  untilStrike(g);
+  g.rally.cooldown = 0;
+  assert.equal(g.click(boss, true), 'rally');
+  assert.deepEqual([g.strike, g.breaks], [null, 1]);
+  assert.ok(boss.stun > 0);
+  const at = [boss.x, boss.y], hp = g.troops.map((t) => t.hp);
+  run(g, 1);
+  assert.deepEqual([boss.x, boss.y], at, 'a stunned boss walks');
+  assert.deepEqual(g.troops.map((t) => t.hp), hp, 'a stunned boss hits');
+});
+
+test('a Rally far from the boss does not break the attack', () => {
+  const { g, boss } = duel(0);
+  squad(g, 6, boss.x - 60, boss.y);
+  untilStrike(g);
+  g.rally.cooldown = 0;
+  Object.assign(g.troops[0], { x: 60, y: 60 });
+  g.click({ x: 60, y: 60 }, true);
+  assert.ok(g.strike);
+  assert.equal(g.breaks, 0);
+});
+
+test('the charge of a boss never ends across a river or a cliff', () => {
+  LANDS.forEach((_, land) => {
+    for (let k = 0; k < 24; k++) {
+      const { g, boss } = duel(land), angle = (k / 24) * Math.PI * 2;
+      const { paths } = PLACES[land], at = { x: 640 + Math.cos(angle) * 420, y: 320 + Math.sin(angle) * 210 };
+      Object.assign(boss, at);
+      squad(g, 3, 640 + Math.cos(angle + 0.5) * 300, 320 + Math.sin(angle + 0.5) * 150);
+      const zones = (g as unknown as { aimStrike(e: Enemy, skill: string): { x: number; y: number; tx: number; ty: number }[] }).aimStrike(boss, 'stampede');
+      for (const z of zones) assert.equal(paths.blocked(z, { x: z.tx, y: z.ty }), false, `${LANDS[land].id} ${k}`);
+    }
+  });
+});
+
+test('a pair of decrees joins once, and the legendary decree goes on to the next land', () => {
+  for (const u of UNIONS) {
+    const g = newGame(), [a, b] = u.pair;
+    const take = (id: string) => { g.offer = [id]; g.chooseDecree(0); g.offer = null; };
+    assert.equal(g.completes(a), undefined);
+    take(a);
+    assert.equal(g.completes(b)?.id, u.id);
+    take(b);
+    assert.deepEqual(g.unions.filter((id) => id === u.id), [u.id]);
+    const count = g.events.filter((e) => e.type === 'union' && e.id === u.id).length;
+    take(b);
+    assert.equal(g.events.filter((e) => e.type === 'union' && e.id === u.id).length, count);
+    const next = new Game(baseMods(), NO_RECORDS, 2, 1, g.marchAway());
+    assert.ok(next.unions.includes(u.id), `${u.id} stays behind`);
+  }
+});
+
+test('clean raids give glory, and a hit on the castle takes it', () => {
+  const g = newGame({ tcHp: 1e9 });
+  const beat = () => { for (const e of [...g.enemies]) kill(g, e); g.step(); if (g.offer) g.chooseDecree(0); };
+  g.next.eta = 1;
+  g.callWave(); g.step(); beat();
+  assert.equal(g.glory, 1);
+  g.callWave(); g.step(); beat();
+  assert.equal(g.glory, 3, 'an early call pays double');
+  assert.ok(g.gloryBonus > 1);
+  g.callWave(); g.step();
+  const ram = invade(g, 'ram', g.town.x + 60, g.town.y);
+  ram.hp = ram.maxHp = 1e9;
+  run(g, 4);
+  assert.ok(g.tcHits > 0);
+  assert.equal(g.glory, 0);
+  beat();
+  assert.equal(g.glory, 0, 'that raid was not clean');
+});
+
+test('a squad that stands forms a wall, and a move breaks it', () => {
+  const g = newGame({ tcHp: 1e9 });
+  squad(g, 4, g.town.x + 120, g.town.y);
+  run(g, WALL.after + 0.2);
+  assert.ok(g.walled(0) && g.troops.some((t) => g.walls(t)));
+  g.moveBanner(0, { x: g.banners[0].x + 5, y: g.banners[0].y });
+  assert.ok(g.walled(0), 'a small correction breaks it');
+  g.moveBanner(0, { x: g.banners[0].x + 200, y: g.banners[0].y });
+  assert.equal(g.walled(0), false);
+});
+
+test('an immortal troop rises once', () => {
+  const g = newGame({ immortal: true, tcHp: 1e9 });
+  squad(g, 1, g.town.x + 300, g.town.y);
+  Object.assign(g.troops[0], { hp: 1, maxHp: 100 });
+  const foe = invade(g, 'raider', g.troops[0].x + 10, g.troops[0].y);
+  foe.hp = foe.maxHp = 1e9;
+  for (let i = 0; i < 60 * 30 && !g.troops[0]?.risen; i++) g.step();
+  assert.ok(g.troops[0].risen);
+  run(g, 60);
+  assert.equal(g.troops.length, 0);
+});
+
+test('a run in the middle of a great attack comes back the same', () => {
+  const { g, boss } = duel(4);
+  squad(g, 6, boss.x - 60, boss.y);
+  untilStrike(g);
+  g.glory = 3;
+  const back = Game.load(g.save())!;
+  assert.ok(back);
+  assert.deepEqual([back.strike, back.glory, back.held], [g.strike, 3, g.held]);
+  run(back, 3); run(g, 3);
+  assert.equal(JSON.stringify(back.troops), JSON.stringify(g.troops));
+});
+
+test('two sources of free soldiers add up in any order', () => {
+  const house = AGES.flatMap((a) => a.landmarks).find((l) => { const m = baseMods(); l.apply(m); return m.freeSoldierEvery > 0; })!;
+  const people = UNIONS.find((u) => u.id === 'people')!, every = (...them: { apply: (m: ReturnType<typeof baseMods>) => void }[]) => { const m = baseMods(); them.forEach((it) => it.apply(m)); return m.freeSoldierEvery; };
+  assert.equal(every(house, people), every(people, house));
+  assert.ok(every(house, people) < Math.min(every(house), every(people)));
 });

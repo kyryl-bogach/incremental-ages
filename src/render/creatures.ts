@@ -25,11 +25,18 @@ function bounds(list: readonly number[], step: 2 | 3): number[] {
 
 /** Paints free forms. Each new part gets an edge over the older parts, so that it stands in front of them. */
 export class Brush extends Pixels {
-  private readonly left: number;
-  private readonly top: number;
+  private left: number;
+  private top: number;
 
   /** `left` and `top` are extra room around the drawing. They are part of the width and the height. */
   constructor(w: number, h: number, left = 0, top = 0) { super(w, h); this.left = left; this.top = top; }
+
+  shift(dx: number, dy: number): void { this.left += dx; this.top += dy; }
+
+  lean(frame: number, back = 2, forward = back): void {
+    if (frame === WINDUP) this.shift(-back, 0);
+    if (frame === STRIKE) this.shift(forward, 0);
+  }
 
   override dot(x: number, y: number, c: string): this {
     return super.dot(Math.round(x + this.left), Math.round(y + this.top), c);
@@ -108,7 +115,15 @@ const put = (ox: number, oy: number, s: number) => (list: number[], step = 2) =>
 const coal = ['#1b1a2e', '#2a2944', '#3f3f63', '#66698c', '#9a9fb8'], white = [stone[2], marble[1], marble[2], marble[3], marble[4]];
 const tan = [bark[1], thatch[1], bark[3], thatch[3], thatch[4]], grey = [stone[0], stone[1], '#777d93', stone[2], stone[3]], horn = [linen[0], linen[1], linen[2]], steel = [stone[1], stone[2], stone[3], stone[4]];
 const beard = [red[0], '#93401f', '#c9662b', '#eb9a45'];
-const SWAY = [0, 1, 0, -1];
+export const WINDUP = 4, STRIKE = 5;
+export const SWAY = [0, 1, 0, -1, 0, 0];
+
+/** Extra room for weapons keeps the feet at the same anchor. */
+export function fighter(frame: number, w: number, h: number, side: number, above = 0, left = 0, top = 0): Brush {
+  if (frame < WINDUP) return new Brush(w, h, left, top);
+  return new Brush(w + side * 2, h + above, left + side, top + above);
+}
+
 
 interface Coat { coat: Ramp; far: Ramp; mane: Ramp; hoof?: string; eye?: string; /** How far the neck stretches forward, in radians. */ stretch?: number }
 
@@ -142,22 +157,37 @@ function bowrider(frame: number): Pixels {
   const p = new Brush(51, 40, 2, 0), y = 39, s = SWAY[frame], coat = [leaf[0], leaf[1], leaf[2], leaf[3]];
   horse(p, 17, y, 0.59, frame, { coat: tan, far: [bark[0], bark[1], bark[2]], mane: [linen[0], linen[1], linen[2], marble[4]], stretch: 0.62 });
   p.shape([10, 24, 21, 24, 22, 30, 9, 30], red).rect(9, 29, 13, 1, gold[2]);
-  // The quiver, the rider and the bow at full draw.
+  // The quiver, the rider and the bow.
   p.limb([8, 15, 4, 5, 22, 4], bark).rect(5, 10, 1, 4, linen[2]).rect(7, 9, 1, 5, red[3]).rect(9, 11, 1, 3, linen[2]);
   p.shape([10, 15, 20, 14, 21, 25, 10, 25], coat).rect(10, 22, 11, 1, gold[2]);
   p.limb([16, 24, 5.4, 19, 28, 4.4, 18, 32, 3.4], [bark[0], bark[1], bark[2]]).rect(17, 32, 4, 2, INK);
-  p.limb([31, 4, 1.8, 34, 8, 2.4, 33, 13, 2.8, 33, 16, 2.8, 34, 20, 2.4, 31, 24, 1.8], [bark[1], bark[3], bark[4], thatch[4]]);
-  p.line(30, 4, 22, 13, linen[2]).line(30, 23, 22, 14, linen[2]);
-  p.limb([19, 15.5, 3, 26, 15, 2.4, 32, 15, 2.6], [skin[0], skin[1], skin[2]]).rect(23, 14, 3, 2, leaf[2]).line(22, 13, 39, 13, linen[2]).rect(38, 12, 2, 3, steel[3]).dot(40, 13, steel[3]);
+  p.lean(frame, 1);
+  if (frame >= WINDUP) {
+    const draw = frame === WINDUP, tip = draw ? 28 : 31, nock = draw ? 19 : tip;
+    p.limb([tip, 3, 2, 35, 7, 2.4, 36, 13, 2.8, 35, 19, 2.4, tip, 23, 2], [bark[1], bark[3], bark[4], thatch[4]]);
+    p.line(tip, 3, nock, 13, linen[2]).line(tip, 22, nock, 13, linen[2]);
+    p.limb([19, 16, 3.6, 27, 15, 3, 35, 14, 3], skin).rect(24, 14, 4, 3, leaf[2]);
+    if (draw) p.line(19, 13, 41, 13, linen[2]).rect(40, 12, 3, 3, steel[3]).dot(43, 13, steel[3]);
+  } else {
+    p.limb([31, 4, 1.8, 34, 8, 2.4, 33, 13, 2.8, 33, 16, 2.8, 34, 20, 2.4, 31, 24, 1.8], [bark[1], bark[3], bark[4], thatch[4]]);
+    p.line(30, 4, 22, 13, linen[2]).line(30, 23, 22, 14, linen[2]);
+    p.limb([19, 15.5, 3, 26, 15, 2.4, 32, 15, 2.6], [skin[0], skin[1], skin[2]]).rect(23, 14, 3, 2, leaf[2]).line(22, 13, 39, 13, linen[2]).rect(38, 12, 2, 3, steel[3]).dot(40, 13, steel[3]);
+  }
   p.orb(15.5, 10, 5, 5, skin).rect(17, 9, 1, 2, INK).rect(19, 9, 1, 2, INK).rect(16, 12, 4, 1, hide[0]);
   p.shape([9, 8, 11, 4, 15.5, 1, 20, 4, 22, 8], [red[0], red[1], red[2], red[3]]).limb([10, 7.6, 3, 21.5, 7.6, 3], [hide[1], hide[2], hide[3], linen[1]]).dot(15, 0, gold[3]).dot(15, 1, gold[2]);
   p.limb([10, 9, 2.6, 6 - s, 11, 2.4, 3 - s, 14 + s, 1], [red[1], red[2], red[3]]);
-  p.limb([12, 17, 3.6, 13, 20, 3.4, 17, 17, 3], coat).limb([18, 16, 2.6, 21, 14, 2.6], skin, { edge: null });
+  if (frame === WINDUP) {
+    p.limb([12, 17, 4, 6, 16, 3.6, 16, 14, 3], coat).orb(18, 14, 2, 1.6, skin);
+  } else if (frame === STRIKE) {
+    p.limb([13, 17, 4, 7, 16, 3.6, 3, 13, 3], coat).orb(2, 12, 1.8, 1.6, skin);
+  } else {
+    p.limb([12, 17, 3.6, 13, 20, 3.4, 17, 17, 3], coat).limb([18, 16, 2.6, 21, 14, 2.6], skin, { edge: null });
+  }
   return p.outline();
 }
 
 function berserker(frame: number): Pixels {
-  const p = new Brush(36, 29), s = SWAY[frame], fur = [hide[0], hide[1], hide[2], hide[3]], boot = [bark[0], bark[1], bark[2]];
+  const p = fighter(frame, 36, 29, 16, 12), s = SWAY[frame], fur = [hide[0], hide[1], hide[2], hide[3]], boot = [bark[0], bark[1], bark[2]];
   const axe = (hx: number, hy: number, tx: number, ty: number, side: number) => {
     p.limb([hx, hy, 1.8, tx, ty, 1.8], [bark[1], bark[3], bark[4]]);
     p.shape([tx - side, ty + 1, tx + side * 3, ty - 3, tx + side * 6, ty, tx + side * 6, ty + 4, tx + side * 3, ty + 7, tx - side, ty + 4], steel).line(tx + side * 5.4 - 0.5, ty + 1, tx + side * 5.4 - 0.5, ty + 4, steel[3]);
@@ -165,11 +195,24 @@ function berserker(frame: number): Pixels {
   // The bear skin hangs behind.
   p.shape([12, 10, 24, 10, 27, 18, 27, 25 + s, 24, 23, 21, 26, 18, 23, 15, 26, 12, 23, 9, 25 - s, 9, 18], [hide[0], hide[0], hide[1], hide[2]]);
   p.limb([15.5, 22, 4.4, 14 - s * 2, 26.4, 3.4], boot).limb([20.5, 22, 4.4, 22 + s * 2, 26.4, 3.4], boot);
+  p.lean(frame, 1, 2);
   p.shape([12, 15, 24, 15, 23, 23, 13, 23], skin).rect(13, 21, 10, 2, bark[1]).rect(13, 21, 10, 1, bark[3]).rect(17, 21, 2, 2, gold[2]);
   p.line(20, 17, 22, 19, red[2]).line(14, 17, 16, 19, red[2]);
-  axe(6, 21, 7.5, 5 + s, -1);
-  axe(30, 21, 28.5, 5 - s, 1);
-  p.limb([13, 17, 4.4, 9, 20, 4.2, 6.5, 16 + s, 3.8], skin).limb([23, 17, 4.4, 27, 20, 4.2, 29.5, 16 - s, 3.8], skin).rect(5, 17 + s, 3, 1, bark[1]).rect(28, 17 - s, 3, 1, bark[1]);
+  if (frame === WINDUP) {
+    axe(8, 15, 1, -2, -1);
+    axe(28, 14, 34, -4, 1);
+    p.limb([13, 17, 4.4, 7, 16, 4, 6, 11, 4], skin).limb([23, 17, 4.4, 30, 15, 4, 30, 9, 4], skin);
+    p.rect(5, 12, 3, 1, bark[1]).rect(28, 10, 4, 1, bark[1]);
+  } else if (frame === STRIKE) {
+    axe(11, 24, 1, 11, -1);
+    p.limb([13, 17, 4.4, 12, 22, 4.2, 8, 20, 3.8], skin).rect(9, 19, 2, 3, bark[1]);
+    p.limb([25, 13, 2, 42, 18, 2], bark).shape([35, 17, 41, 16, 45, 20, 43, 24, 36, 23, 33, 20], steel).line(36, 22, 42, 23, steel[3]);
+    p.limb([23, 17, 4.4, 27, 16, 4, 31, 15, 4], skin).rect(28, 14, 1, 4, bark[1]);
+  } else {
+    axe(6, 21, 7.5, 5 + s, -1);
+    axe(30, 21, 28.5, 5 - s, 1);
+    p.limb([13, 17, 4.4, 9, 20, 4.2, 6.5, 16 + s, 3.8], skin).limb([23, 17, 4.4, 27, 20, 4.2, 29.5, 16 - s, 3.8], skin).rect(5, 17 + s, 3, 1, bark[1]).rect(28, 17 - s, 3, 1, bark[1]);
+  }
   // The face looks out of the mouth of the bear.
   p.orb(12.5, 4, 2.2, 2.2, fur).orb(23.5, 4, 2.2, 2.2, fur).dot(12, 4, hide[0]).dot(23, 4, hide[0]);
   p.shape([11, 7, 14, 3, 18, 1, 22, 3, 25, 7, 26, 13, 24, 17, 12, 17, 10, 13], fur);
@@ -195,7 +238,7 @@ function warElephant(p: Brush, ox: number, oy: number, s: number, frame: number,
   };
   p.limb(at([-23, -28, 2.4, -27 - sway, -20, 1.8, -26 - sway * 2, -11, 1.6, -27 - sway * 2, -8, 3], 3), far);
   leg(-9, sway, 0, far);
-  leg(12, -sway, frame === 2 ? 2 : 0, far);
+  leg(12, -sway, frame === WINDUP ? 7 : frame === 2 ? 2 : 0, far);
   p.shape(at([-25, -17, -25, -27, -20, -35, -9, -39, 4, -38, 13, -34, 17, -26, 15, -14, 6, -9, -14, -9, -22, -11]), hideOf);
   leg(-17, -sway, frame === 2 ? 2 : 0, hideOf);
   leg(5, sway, 0, hideOf);
@@ -205,18 +248,30 @@ function warElephant(p: Brush, ox: number, oy: number, s: number, frame: number,
   p.rect(cx, cy, cw, 1, hem).rect(cx, cy + 2, cw, 1, hem);
   for (let i = 0; i < cw; i += 3) p.rect(cx + i, cy + 3, 1, 2, hem);
   // The trunk, the head, the tusks and the ear.
-  p.limb(at([26, -30, 10, 30, -22, 7.4, 30 + sway, -13, 5.4, 32 + sway * 2, -7, 4.4, 37 + sway * 2, -7 - sway, 3.4], 3), hideOf);
+  const dx = frame === WINDUP ? -1 : frame === STRIKE ? 2 : 0;
+  const dy = frame === WINDUP ? -3 : frame === STRIKE ? 2 : 0;
+  p.shift(dx, dy);
+  if (frame === WINDUP) {
+    p.limb(at([26, -30, 10, 35, -29, 8, 41, -33, 6, 44, -40, 5, 42, -47, 4, 38, -49, 3.4], 3), hideOf);
+  } else if (frame === STRIKE) {
+    p.limb(at([26, -30, 10, 33, -24, 8, 39, -15, 6, 48, -11, 5, 54, -12, 4, 58, -16, 3.4], 3), hideOf);
+  } else p.limb(at([26, -30, 10, 30, -22, 7.4, 30 + sway, -13, 5.4, 32 + sway * 2, -7, 4.4, 37 + sway * 2, -7 - sway, 3.4], 3), hideOf);
   p.orb(...(at([20, -33]) as [number, number]), 10.5 * s, 11 * s, hideOf, { lift: 0.04 });
   p.shape(at([16, -45, 24, -45, 29, -37, 30, -27, 26, -25, 22, -34]), plate);
   const [gx, gy, ex, ey] = at([25, -37, 25, -29.5]).map(Math.round);
   p.rect(gx - 1, gy, 3, 3, gem).dot(gx - 1, gy, '#fff2bd').rect(ex - 1, ey, 2, 2, INK).dot(ex - 1, ey, '#fff2bd');
-  p.limb(at([24, -22, 4, 30, -17, 3.4, 37, -17, 2.8, 41, -21, 1.6], 3), ivory).limb(at([31.4, -16.6, 4.4, 33, -16.6, 4.4], 3), plate);
+  if (frame === WINDUP) {
+    p.limb(at([24, -22, 4, 32, -19, 3.4, 39, -21, 2.8, 43, -26, 1.6], 3), ivory).limb(at([32, -19, 4.4, 34, -20, 4.4], 3), plate);
+  } else if (frame === STRIKE) {
+    p.limb(at([24, -22, 4, 33, -18, 3.4, 42, -19, 2.8, 47, -23, 1.6], 3), ivory).limb(at([33, -18, 4.4, 35, -18, 4.4], 3), plate);
+  } else p.limb(at([24, -22, 4, 30, -17, 3.4, 37, -17, 2.8, 41, -21, 1.6], 3), ivory).limb(at([31.4, -16.6, 4.4, 33, -16.6, 4.4], 3), plate);
   p.shape(at([15, -42, 7, -42, 2 - sway, -36, 2 - sway, -26, 6 - sway * 2, -18, 12 - sway, -17, 17, -24, 19, -33]), hideOf, { edge: far[0], lift: -0.04 });
   p.shape(at([13, -37, 8, -37, 6 - sway, -32, 6.4 - sway, -26, 10 - sway, -22, 14, -27]), [skin[0], '#c98a72'], { edge: null, grain: 0.8 });
+  p.shift(-dx, -dy);
 }
 
 function elephant(frame: number): Pixels {
-  const p = new Brush(66, 66), s = SWAY[frame];
+  const p = fighter(frame, 66, 66, 20), s = SWAY[frame];
   warElephant(p, 26, 65, 0.92, frame, { skin: grey, far: [stone[0], '#4c5169', stone[1]], plate: steel, cloth: red, hem: gold[2], gem: red[2] });
   // The tower with two raiders.
   p.limb([13, 14, 1.4, 13, 4, 1.4], bark).shape([12, 2, 4 - s, 3 + s, 1 - s, 5 + s, 5, 7, 12, 8], red);
@@ -224,7 +279,8 @@ function elephant(frame: number): Pixels {
     p.shape([x - 3, 16, x + 4, 16, x + 5, 24, x - 4, 24], [hide[0], hide[1], hide[2]]).orb(x + 0.5, 12, 4.2, 4.2, skin);
     p.rect(x + 1, 12, 1, 2, INK).rect(x + 3, 12, 1, 2, INK).orb(x, 9.5, 4.6, 3.2, c ? [linen[0], linen[1], linen[2], marble[4]] : [red[0], red[1], red[2], red[3]]).rect(x - 3, 11, 7, 1, c ? red[2] : gold[2]);
   }
-  p.limb([31, 25, 1.4, 38, 6, 1.4], [bark[1], bark[3]]).shape([37, 7, 38, 1, 41, 6, 39, 8], steel);
+  if (frame === STRIKE) p.limb([29, 21, 1.6, 48, 13, 1.6], bark).shape([46, 12, 53, 11, 48, 15, 45, 15], steel);
+  else p.limb([31, 25, 1.4, 38, 6, 1.4], [bark[1], bark[3]]).shape([37, 7, 38, 1, 41, 6, 39, 8], steel);
   p.shape([9, 21, 33, 21, 31, 33, 11, 33], bark).rect(9, 21, 24, 2, bark[4]).rect(10, 29, 22, 1, bark[1]);
   for (let x = 13; x < 31; x += 4) p.rect(x, 23, 1, 10, bark[1]);
   for (let x = 9; x < 33; x += 5) p.rect(x, 18, 3, 3, x > 24 ? bark[2] : bark[3]).rect(x, 18, 3, 1, bark[4]);
@@ -232,8 +288,22 @@ function elephant(frame: number): Pixels {
   return p.outline();
 }
 
+/** The blade points along the local x axis. Turn the guard and the fuller with it. */
+function blade(p: Brush, x: number, y: number, angle: number, length: number, kind: 'sword' | 'sabre' | 'inlaid' = 'sabre'): void {
+  const cos = Math.cos(angle), sin = Math.sin(angle), scale = length / 30;
+  const at = (u: number, v: number): [number, number] => [x + (u * cos - v * sin) * scale, y + (u * sin + v * cos) * scale];
+  if (kind === 'sword') {
+    p.shape([...at(3, -2), ...at(25, -2), ...at(30, 0), ...at(25, 2), ...at(3, 2)], steel).line(...at(5, 0), ...at(27, 0), steel[3]);
+  } else {
+    p.shape([...at(3, -2.6), ...at(18, -3), ...at(30, -5), ...at(25, 0), ...at(16, 2.6), ...at(3, 2.6)], steel);
+    p.line(...at(5, -2), ...at(18, -2), steel[3]).line(...at(18, -2), ...at(27, -4), steel[3]);
+    if (kind === 'inlaid') p.line(...at(6, 0), ...at(19, 0), red[2]);
+  }
+  p.limb([...at(3, -4), 2.6, ...at(3, 4), 2.6], gold);
+}
+
 function sultan(frame: number): Pixels {
-  const p = new Brush(86, 93, 0, 5), s = SWAY[frame], silk = [linen[0], linen[2], marble[3], marble[4]];
+  const p = fighter(frame, 86, 93, 20, 0, 0, 5), s = SWAY[frame], silk = [linen[0], linen[2], marble[3], marble[4]];
   warElephant(p, 34, 87, 1.1, frame, { skin: ['#4a4560', '#6f6a86', '#9893a8', '#c2bdc8', '#e6e1df'], far: ['#3a3550', '#544f6b', '#6f6a86'], plate: gold, cloth: purple, hem: gold[2], gem: red[2], rings: true });
   p.orb(24, 62, 4.6, 4.6, gold).orb(24, 62, 2, 2, red);
   // The posts at the back, the sultan and the canopy.
@@ -247,28 +317,49 @@ function sultan(frame: number): Pixels {
   p.orb(28, 26, 5.4, 5.4, skin).rect(29, 25, 1, 2, INK).rect(32, 25, 1, 2, INK).rect(28, 23, 2, 1, INK).rect(32, 23, 2, 1, INK);
   p.shape([24, 27, 30, 29, 34, 27, 33, 32, 30, 35, 26, 31], coal, { edge: null }).rect(30, 29, 3, 1, skin[0]);
   p.orb(27.5, 19.5, 7, 4.6, silk).limb([21, 22, 3, 33, 22, 3], silk, { edge: linen[0] }).line(23, 20, 31, 17, linen[1]).orb(30, 19, 2, 2, red).limb([30, 15, 1.6, 31, 11, 2.4], gold);
-  p.limb([33, 34, 5, 41, 36, 4], silk).rect(41, 34, 3, 3, skin[1]).shape([42, 35, 47, 27, 54, 20, 62, 17, 59, 22, 53, 28, 46, 37], steel).rect(41, 33, 2, 6, gold[2]).rect(42, 37, 3, 1, gold[3]);
+  if (frame === WINDUP) {
+    p.limb([33, 34, 5, 41, 32, 4, 45, 28, 4], silk);
+    blade(p, 45, 28, -1.11, 27);
+    p.orb(45, 28, 2.4, 2.4, skin);
+  } else if (frame === STRIKE) {
+    p.limb([33, 34, 5, 47, 33, 4], silk);
+    blade(p, 48, 33, 0.1, 27);
+    p.orb(48, 33, 2.4, 2.4, skin);
+  } else {
+    p.limb([33, 34, 5, 41, 36, 4], silk).rect(41, 34, 3, 3, skin[1]).shape([42, 35, 47, 27, 54, 20, 62, 17, 59, 22, 53, 28, 46, 37], steel).rect(41, 33, 2, 6, gold[2]).rect(42, 37, 3, 1, gold[3]);
+  }
   p.shape([10, 43, 42, 43, 40, 50, 12, 50], gold).rect(12, 46, 28, 1, gold[0]);
   for (let x = 14; x < 40; x += 5) p.rect(x, 44, 2, 2, x % 2 ? blue[2] : red[2]);
   return p.outline();
 }
 
 function khan(frame: number): Pixels {
-  const p = new Brush(72, 69, 3, 5), s = SWAY[frame], coat = [hide[0], hide[1], hide[2], hide[3]];
+  const p = fighter(frame, 72, 69, 20, 8, 3, 5), s = SWAY[frame], coat = [hide[0], hide[1], hide[2], hide[3]];
   // The banner behind the rider.
   p.limb([13, 46, 2, 13, 2, 2], [bark[1], bark[3]]).shape([12, 4, 2, 5 + s, 0, 12 + s, 3, 13, 0, 20 - s, 12, 19], red, { grain: 0 }).orb(7.5, 11.5, 3, 3, gold).dot(7, 11, red[0]).orb(13, 2, 2, 2, gold);
   horse(p, 27, 63, 0.95, frame, { coat, far: ['#241b2b', hide[0], hide[1]], mane: coal, stretch: 0.12 });
   p.shape([14, 38, 36, 38, 37, 52, 33, 50, 29, 53, 24, 50, 19, 53, 13, 50], red, { grain: 0 }).line(14, 39, 35, 39, gold[2]).line(13, 48, 18, 51, gold[2]).line(24, 48, 28, 51, gold[2]).line(33, 48, 36, 50, gold[2]);
   p.limb([46, 34, 2, 53, 26, 2], gold, { edge: null });
   p.limb([28, 39, 8, 33, 45, 6.4, 31, 52, 5], [bark[0], bark[1], bark[2]]).rect(29, 52, 7, 3, INK).rect(29, 52, 7, 1, gold[1]);
+  p.lean(frame);
   p.shape([19, 23, 34, 23, 36, 40, 17, 40], red).rect(18, 34, 17, 3, gold[1]).rect(18, 34, 11, 1, gold[3]).rect(25, 33, 4, 5, gold[2]).rect(26, 24, 1, 9, gold[2]);
   for (let y = 26; y < 33; y += 3) for (let x = 20 + (y % 2); x < 33; x += 4) p.dot(x, y, gold[2]);
   p.orb(27, 15, 7.4, 7, skin).rect(29, 14, 1, 3, INK).rect(33, 14, 1, 3, INK).line(27, 12, 30, 13, INK).line(35, 12, 33, 13, INK);
   p.shape([21, 16, 25, 19, 30, 18, 35, 18, 34, 23, 29, 28, 23, 24], coal, { edge: null }).rect(29, 20, 4, 1, skin[0]).limb([29, 18.6, 1.6, 26, 21, 1.2], coal, { edge: null });
   p.shape([18, 11, 20, 5, 27, 1, 34, 5, 36, 11], gold).limb([18, 11, 4.6, 36, 11, 4.6], [hide[1], hide[2], hide[3], linen[1]]).shape([26, 2, 24, -4, 19 - s, -3, 22, 2], red).rect(26, 5, 3, 3, red[2]).dot(26, 5, red[3]);
   p.orb(18.5, 26, 5, 4, steel).orb(35, 26, 5, 4, steel).rect(15, 28, 8, 1, gold[2]).rect(32, 28, 7, 1, gold[2]);
-  p.limb([36, 28, 5, 42, 32, 4.4], red).orb(44, 32, 2.6, 2.6, skin);
-  p.shape([44, 31, 47, 22, 53, 13, 61, 7, 60, 13, 55, 21, 48, 32], steel).line(48, 24, 54, 15, steel[3]).rect(42, 29, 6, 2, gold[2]).rect(43, 29, 3, 1, gold[3]);
+  if (frame === WINDUP) {
+    p.limb([36, 27, 5.4, 45, 25, 5, 47, 17, 4.4], red);
+    blade(p, 47, 17, -1.72, 27);
+    p.orb(47, 17, 2.6, 2.6, skin);
+  } else if (frame === STRIKE) {
+    p.limb([36, 27, 5.4, 43, 23, 5, 51, 19, 4.4], red);
+    blade(p, 51, 19, 0.18, 28);
+    p.orb(51, 19, 2.6, 2.6, skin);
+  } else {
+    p.limb([36, 28, 5, 42, 32, 4.4], red).orb(44, 32, 2.6, 2.6, skin);
+    p.shape([44, 31, 47, 22, 53, 13, 61, 7, 60, 13, 55, 21, 48, 32], steel).line(48, 24, 54, 15, steel[3]).rect(42, 29, 6, 2, gold[2]).rect(43, 29, 3, 1, gold[3]);
+  }
   return p.outline();
 }
 
@@ -283,23 +374,54 @@ function khatun(frame: number): Pixels {
   // The robe falls over the saddle.
   p.shape([24, 32, 37, 31, 40, 46, 45, 60, 38, 63, 29, 60, 22, 48], silk).shape([33, 34, 37, 34, 41, 47, 44, 60, 40, 61, 36, 48], [purple[1], '#c8a5d8', linen[2]], { edge: purple[0] }).rect(23, 44, 17, 2, gold[2]).rect(23, 44, 9, 1, gold[3]).rect(35, 44, 3, 3, red[2]);
   p.limb([40, 62, 4, 44, 63, 4], gold);
+  p.lean(frame, 2, 1);
   // The great recurved bow.
-  p.limb([54, 3, 2, 52, 6, 2, 57, 13, 3, 56, 22, 3.6, 56, 28, 3.6, 57, 37, 3, 52, 44, 2, 54, 47, 2], [bark[1], thatch[1], thatch[3], thatch[4]]).rect(54, 21, 4, 1, gold[3]).rect(54, 28, 4, 1, gold[3]);
-  p.line(53, 5, 37, 24, linen[2]).line(53, 45, 37, 26, linen[2]);
-  p.limb([37, 32, 5, 45, 28, 4, 53, 25.6, 3.4], silk).rect(50, 24, 5, 4, skin[1]).rect(50, 24, 5, 1, skin[2]).rect(48, 25, 2, 4, gold[2]);
-  p.line(36, 25, 66, 25, linen[2]).shape([64, 22, 71, 25.5, 64, 29], steel).rect(36, 24, 3, 1, red[2]).rect(36, 26, 3, 1, red[2]);
+  if (frame >= WINDUP) {
+    const draw = frame === WINDUP, tip = draw ? 50 : 55, nock = draw ? 35 : tip;
+    p.limb([tip + 2, 1, 2, tip, 5, 2, 60, 12, 3, 62, 24, 4, 60, 35, 3, tip, 42, 2, tip + 2, 46, 2], [bark[1], thatch[1], thatch[3], thatch[4]]);
+    p.line(tip, 5, nock, 24, linen[2]).line(tip, 42, nock, 24, linen[2]);
+    p.limb([37, 32, 5, 48, 28, 4, 60, 25, 3.6], silk).rect(56, 23, 6, 4, skin[1]).rect(56, 23, 5, 1, skin[2]).rect(53, 24, 3, 5, gold[2]);
+    p.rect(60, 20, 4, 1, gold[3]).rect(60, 27, 4, 1, gold[3]);
+    if (draw) p.line(33, 24, 67, 24, linen[2]).shape([66, 21, 73, 24.5, 66, 28], steel).rect(36, 23, 4, 1, red[2]).rect(36, 25, 4, 1, red[2]);
+  } else {
+    p.limb([54, 3, 2, 52, 6, 2, 57, 13, 3, 56, 22, 3.6, 56, 28, 3.6, 57, 37, 3, 52, 44, 2, 54, 47, 2], [bark[1], thatch[1], thatch[3], thatch[4]]).rect(54, 21, 4, 1, gold[3]).rect(54, 28, 4, 1, gold[3]);
+    p.line(53, 5, 37, 24, linen[2]).line(53, 45, 37, 26, linen[2]);
+    p.limb([37, 32, 5, 45, 28, 4, 53, 25.6, 3.4], silk).rect(50, 24, 5, 4, skin[1]).rect(50, 24, 5, 1, skin[2]).rect(48, 25, 2, 4, gold[2]);
+    p.line(36, 25, 66, 25, linen[2]).shape([64, 22, 71, 25.5, 64, 29], steel).rect(36, 24, 3, 1, red[2]).rect(36, 26, 3, 1, red[2]);
+  }
   p.orb(30, 21, 7, 7, [skin[0], skin[1], skin[2], '#ffe0bd']);
   p.shape([23, 17, 30, 14, 36, 16, 32, 18, 28, 20, 26, 29, 21, 35, 19, 26], coal, { edge: null });
   p.rect(32, 20, 2, 3, INK).rect(36, 20, 1, 3, INK).dot(32, 20, '#fffaf0').rect(31, 19, 3, 1, INK).rect(33, 25, 2, 1, red[2]).dot(30, 24, '#ee9a7a').rect(27, 25, 1, 3, gold[2]).dot(27, 28, red[2]);
-  p.limb([26, 34, 5, 28, 40, 4.4, 36, 32, 3.6, 37, 26, 3], silk).orb(37, 26, 2, 2, skin);
+  if (frame === WINDUP) {
+    p.limb([26, 34, 5, 15, 31, 4.6, 32, 26, 4], silk).orb(35, 25, 2, 2, skin).rect(29, 25, 2, 4, gold[2]);
+  } else if (frame === STRIKE) {
+    p.limb([26, 34, 5, 15, 30, 4.6, 9, 23, 3.8], silk).orb(8, 22, 2.4, 2, skin).line(8, 26, 11, 23, gold[2]);
+  } else {
+    p.limb([26, 34, 5, 28, 40, 4.4, 36, 32, 3.6, 37, 26, 3], silk).orb(37, 26, 2, 2, skin);
+  }
   // The tall headdress.
   p.shape([22, 16, 26, 12, 34, 11, 38, 16, 30, 18], gold).shape([26, 13, 27, 3, 24, -1, 36, -1, 33, 4, 34, 12], [purple[0], purple[1], purple[2], purple[3]]).rect(26, 8, 8, 1, gold[2]).rect(24, -2, 12, 3, gold[2]).rect(24, -2, 7, 1, gold[3]).rect(29, 3, 3, 4, gold[2]).dot(30, 4, red[2]).rect(29, 12, 3, 3, red[2]).dot(29, 12, red[3]);
   p.dot(24, 15, '#fffaf0').dot(27, 14, '#fffaf0').dot(34, 14, '#fffaf0').limb([25, -2, 2, 19 - s, 0, 1.4, 15 - s, 5 + s, 1], [red[1], red[2], red[3]]);
   return p.outline();
 }
 
+function greatAxe(p: Brush, x: number, y: number, angle: number): void {
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const at = (u: number, v: number): [number, number] => [x + u * cos + v * sin, y + u * sin - v * cos];
+  p.limb([...at(0, -31), 3, ...at(0, 36), 3], [bark[1], bark[2], bark[4]]);
+  for (const d of [1, -1]) {
+    p.shape([...at(d, 30), ...at(6 * d, 37), ...at(11 * d, 32), ...at(12 * d, 24), ...at(11 * d, 16), ...at(6 * d, 11), ...at(d, 18)], steel, { grain: 0.1 });
+    const edge = d === 1 ? 10 : -11, notch = d === 1 ? 4 : -5;
+    p.line(...at(edge, 31), ...at(edge + d, 25), steel[3]).line(...at(edge + d, 24), ...at(edge, 17), steel[3]);
+    p.line(...at(notch, 27), ...at(notch + 3 * d, 28), stone[1]).line(...at(notch, 21), ...at(notch + 3 * d, 20), stone[1]);
+  }
+  if (!angle) p.rect(x - 2, y - 32, 4, 16, gold[2]).rect(x - 2, y - 32, 1, 16, gold[3]).rect(x + 1, y - 32, 1, 16, gold[1]).rect(x - 1, y - 26, 2, 4, red[2]);
+  else p.limb([...at(0, 17), 4, ...at(0, 31), 4], gold).orb(...at(0, 24), 1.6, 2, red);
+  p.shape([...at(-2, 34), ...at(0, 43), ...at(2, 34)], steel);
+}
+
 function jarl(frame: number): Pixels {
-  const p = new Brush(76, 77, 0, 5), s = SWAY[frame], fur = ['#343a52', stone[1], '#7a8097', stone[3], '#cfd3dc'], mail = [stone[0], stone[1], stone[2], stone[3]];
+  const p = fighter(frame, 76, 77, 36, 36, 0, 5), s = SWAY[frame], fur = ['#343a52', stone[1], '#7a8097', stone[3], '#cfd3dc'], mail = [stone[0], stone[1], stone[2], stone[3]];
   // The cloak of wolf skins.
   p.shape([16, 28, 46, 28, 53, 44, 55, 64 + s, 50, 61, 47, 67 + s, 42, 62, 24, 62, 18, 67 - s, 14, 61, 8, 65 - s, 8, 46], [INK, '#2a2f45', '#343a52', stone[1]]);
   p.limb([25, 53, 11, 23 - s * 3, 66, 8], [bark[0], bark[1], bark[2]]).limb([39, 53, 11, 41 + s * 3, 66, 8], [bark[0], bark[1], bark[2]]);
@@ -308,12 +430,17 @@ function jarl(frame: number): Pixels {
   for (let y = 38; y < 58; y += 3) for (let x = 20 + (y % 2) * 2; x < 45; x += 4) p.rect(x, y, 2, 1, stone[0]);
   p.shape([26, 48, 38, 48, 39, 63, 32, 67, 25, 63], [pine[0], pine[1], pine[2], pine[3]], { grain: 0 }).line(32, 54, 28, 58, gold[2]).line(32, 54, 36, 58, gold[2]).line(28, 58, 32, 62, gold[2]).line(36, 58, 32, 62, gold[2]).rect(31, 57, 2, 2, gold[3]);
   p.limb([19, 48, 5, 45, 48, 5], [bark[0], bark[1], bark[3]]).orb(32, 48, 4.4, 4.4, gold).orb(32, 48, 1.8, 1.8, red);
-  // The great axe with two blades.
-  p.limb([61, 71, 3, 61, 4, 3], [bark[1], bark[2], bark[4]]);
-  p.shape([62, 10, 67, 3, 72, 8, 73, 16, 72, 24, 67, 29, 62, 22], steel, { grain: 0.1 }).line(71, 9, 72, 15, steel[3]).line(72, 16, 71, 23, steel[3]).line(65, 13, 68, 12, stone[1]).line(65, 19, 68, 20, stone[1]);
-  p.shape([60, 10, 55, 3, 50, 8, 49, 16, 50, 24, 55, 29, 60, 22], steel, { grain: 0.1 }).line(50, 9, 49, 15, steel[3]).line(49, 16, 50, 23, steel[3]).line(53, 12, 56, 13, stone[1]).line(53, 20, 56, 19, stone[1]);
-  p.rect(59, 8, 4, 16, gold[2]).rect(59, 8, 1, 16, gold[3]).rect(62, 8, 1, 16, gold[1]).rect(60, 14, 2, 4, red[2]).shape([59, 6, 61, -3, 63, 6], steel);
-  p.limb([46, 36, 9, 53, 45, 8, 60, 42, 6.6], skin).limb([51.6, 43.4, 8, 55, 44.4, 8], [bark[0], bark[1], bark[3]]).orb(61.5, 40, 4, 4, skin).rect(59, 40, 5, 1, skin[0]);
+  p.lean(frame);
+  if (frame === WINDUP) {
+    greatAxe(p, 54, 2, -0.47);
+    p.limb([46, 36, 9, 59, 31, 8, 60, 17, 7], skin).limb([59, 28, 9, 60, 23, 8], bark).orb(60, 16, 4, 4, skin);
+  } else if (frame === STRIKE) {
+    greatAxe(p, 67, 41, 1.86);
+    p.limb([46, 36, 9, 55, 39, 8, 64, 40, 7], skin).limb([53, 38, 9, 57, 39, 8], bark).orb(64, 40, 4, 4, skin);
+  } else {
+    greatAxe(p, 61, 40, 0);
+    p.limb([46, 36, 9, 53, 45, 8, 60, 42, 6.6], skin).limb([51.6, 43.4, 8, 55, 44.4, 8], [bark[0], bark[1], bark[3]]).orb(61.5, 40, 4, 4, skin).rect(59, 40, 5, 1, skin[0]);
+  }
   p.limb([17, 37, 9, 11, 45, 8, 13, 53, 7], skin).limb([10.8, 45, 9, 12, 49, 8], [bark[0], bark[1], bark[3]]).orb(14, 55, 4, 4, skin);
   // The fur on the shoulders, with the head of the wolf.
   p.shape([13, 33, 17, 27, 25, 25, 40, 25, 48, 28, 52, 35, 49, 40, 46, 36, 43, 41, 39, 36, 35, 40, 27, 40, 24, 36, 20, 41, 17, 37, 11, 42], fur, { grain: 0.7 });
@@ -328,7 +455,7 @@ function jarl(frame: number): Pixels {
 }
 
 function greatkhan(frame: number): Pixels {
-  const p = new Brush(98, 96, 5, 4), s = SWAY[frame], black = ['#15142a', '#262544', '#3a3a5e', '#5d6186'], blood = [red[0], '#7a1c2b', red[1], red[2]];
+  const p = fighter(frame, 98, 96, 32, 20, 5, 4), s = SWAY[frame], black = ['#15142a', '#262544', '#3a3a5e', '#5d6186'], blood = [red[0], '#7a1c2b', red[1], red[2]];
   // The banner of horse tails.
   p.limb([15, 72, 2.4, 15, 4, 2.4], [bark[0], bark[1], bark[3]]).shape([13, 8, 15, -2, 18, 8], gold).limb([7, 12, 2.4, 23, 12, 2.4], gold);
   for (const [x, l] of [[7, 0], [15, 4], [23, 1]]) p.limb([x, 13, 4, x - s, 22, 5.6, x - 2 - s * 2, 33 + l, 1.6], coal).rect(x - 2, 14, 4, 2, red[2]);
@@ -341,12 +468,23 @@ function greatkhan(frame: number): Pixels {
   p.shape([53, 58, 60, 48, 66, 54, 63, 64, 57, 72, 52, 67], black).line(56, 58, 64, 56, gold[2]).line(54, 64, 62, 62, gold[2]);
   // The rider.
   p.limb([39, 60, 11, 46, 69, 9, 44, 80, 7], black).orb(46, 68, 4, 4, gold).shape([41, 80, 48, 80, 52, 85, 41, 85], coal);
+  p.lean(frame);
   p.shape([28, 36, 47, 36, 50, 60, 26, 60], black);
   for (let y = 41; y < 58; y += 4) p.rect(28, y, 20, 1, y % 8 === 1 ? gold[1] : '#15142a');
   p.shape([33, 38, 42, 38, 40, 47, 37.5, 50, 35, 47], gold).rect(36, 41, 3, 3, red[2]).dot(36, 41, red[3]).rect(27, 53, 22, 3, gold[2]).rect(27, 53, 12, 1, gold[3]).rect(35, 52, 6, 5, gold[3]).rect(37, 53, 2, 3, red[1]);
-  p.limb([49, 42, 7, 56, 50, 6, 61, 46, 5], black);
-  // The sword.
-  p.shape([60, 45, 66, 30, 75, 17, 88, 6, 86, 16, 78, 27, 65, 46], [stone[0], stone[2], stone[3], marble[4]]).line(66, 38, 78, 21, red[2]).line(67, 34, 79, 18, stone[1]).limb([57, 42, 3, 66, 47, 3], gold).orb(60.5, 47, 3, 3, black);
+  if (frame === WINDUP) {
+    p.limb([49, 42, 7, 64, 37, 6, 68, 26, 5], black);
+    blade(p, 68, 26, -1.72, 46, 'inlaid');
+    p.orb(68, 26, 3.6, 3.6, black);
+  } else if (frame === STRIKE) {
+    p.limb([49, 42, 7, 60, 34, 6, 72, 31, 5], black);
+    blade(p, 72, 31, 0.22, 46, 'inlaid');
+    p.orb(72, 31, 3.6, 3.6, black);
+  } else {
+    p.limb([49, 42, 7, 56, 50, 6, 61, 46, 5], black);
+    // The sword.
+    p.shape([60, 45, 66, 30, 75, 17, 88, 6, 86, 16, 78, 27, 65, 46], [stone[0], stone[2], stone[3], marble[4]]).line(66, 38, 78, 21, red[2]).line(67, 34, 79, 18, stone[1]).limb([57, 42, 3, 66, 47, 3], gold).orb(60.5, 47, 3, 3, black);
+  }
   p.shape([20, 42, 22, 35, 29, 32, 35, 36, 33, 45, 27, 47, 20, 48], black).line(21, 42, 33, 41, gold[2]).line(21, 46, 31, 45, gold[1]).shape([21, 36, 18, 28, 26, 33], gold);
   p.shape([42, 36, 48, 32, 55, 35, 58, 43, 50, 47, 44, 44], black).line(44, 41, 56, 41, gold[2]).line(46, 45, 55, 44, gold[1]).shape([49, 33, 57, 27, 55, 36], gold);
   // The mask, with fire in the eyes, and the crested helm.
@@ -360,15 +498,27 @@ function greatkhan(frame: number): Pixels {
 }
 
 function king(frame: number): Pixels {
-  const p = new Brush(50, 49, 3, 2), s = SWAY[frame], royal = [blue[0], blue[1], blue[2], blue[3]], plate = [stone[2], marble[1], marble[2], marble[4]];
-  p.shape([13, 17, 27, 17, 30, 40, 21, 42 + s, 15, 41, 9, 43 - s, 4, 40 - s, -2, 41 - s * 2, 0, 33 - s, 5, 25], royal, { grain: 0 }).line(-1, 39 - s * 2, 4, 38 - s, gold[2]).line(4, 38 - s, 9, 41 - s, gold[2]).line(9, 41 - s, 15, 39, gold[2]);
+  const p = fighter(frame, 50, 49, 28, 16, 3, 2), s = SWAY[frame], royal = [blue[0], blue[1], blue[2], blue[3]], plate = [stone[2], marble[1], marble[2], marble[4]];
+  const lift = frame === STRIKE ? 5 : s;
+  p.shape([13, 17, 27, 17, 30, 40, 21, 42 + s, 15, 41, 9, 43 - lift, 4, 40 - lift, -2, 41 - lift * 2, 0, 33 - lift, 5, 25], royal, { grain: 0 }).line(-1, 39 - lift * 2, 4, 38 - lift, gold[2]).line(4, 38 - lift, 9, 41 - lift, gold[2]).line(9, 41 - lift, 15, 39, gold[2]);
   p.limb([17, 34, 6, 15 - s * 2.4, 43, 4.6], plate).limb([24, 34, 6, 26 + s * 2.4, 43, 4.6], plate);
   for (const x of [15 - s * 2.4, 26 + s * 2.4]) p.shape([x - 3, 42, x + 3, 42, x + 5, 46, x - 3, 46], gold);
+  p.lean(frame);
   p.shape([13, 20, 28, 20, 27, 29, 29, 37, 12, 37, 14, 29], plate).shape([17, 20, 25, 20, 26, 39, 21, 41, 16, 39], royal, { grain: 0 });
   p.rect(20, 23, 2, 5, gold[2]).rect(18, 24, 6, 2, gold[2]).dot(20, 23, gold[3]).rect(13, 30, 15, 2, gold[2]).rect(13, 30, 8, 1, gold[3]).rect(19, 30, 4, 3, red[2]).dot(19, 30, red[3]);
-  // The long sword, held high.
-  p.shape([34, 25, 39, 6, 42, 1, 42, 7, 37, 26], steel).line(36, 23, 41, 4, steel[3]).limb([32, 24, 2.6, 39.4, 26, 2.6], gold).limb([35, 26, 2, 34, 30, 2.4], [bark[1], bark[2]]);
-  p.limb([27, 23, 5, 31, 29, 4.4, 34, 28, 4.4], plate).orb(34.5, 28, 2.4, 2.4, gold);
+  if (frame === WINDUP) {
+    p.limb([27, 23, 5, 35, 20, 4.4, 36, 13, 4.4], plate);
+    blade(p, 36, 13, -1.75, 28, 'sword');
+    p.orb(36, 13, 2.4, 2.4, gold);
+  } else if (frame === STRIKE) {
+    p.limb([27, 23, 5, 34, 22, 4.4, 41, 23, 4.4], plate);
+    blade(p, 41, 23, 0.14, 28, 'sword');
+    p.orb(41, 23, 2.4, 2.4, gold);
+  } else {
+    // The long sword, held high.
+    p.shape([34, 25, 39, 6, 42, 1, 42, 7, 37, 26], steel).line(36, 23, 41, 4, steel[3]).limb([32, 24, 2.6, 39.4, 26, 2.6], gold).limb([35, 26, 2, 34, 30, 2.4], [bark[1], bark[2]]);
+    p.limb([27, 23, 5, 31, 29, 4.4, 34, 28, 4.4], plate).orb(34.5, 28, 2.4, 2.4, gold);
+  }
   p.limb([14, 23, 5, 9.6, 28, 4.6, 12, 32, 4], plate).orb(12.6, 32.6, 2.4, 2.4, gold);
   p.orb(13.4, 21.4, 4, 3.4, gold).orb(27.6, 21.4, 4, 3.4, gold);
   p.orb(21, 13, 7, 7, skin);

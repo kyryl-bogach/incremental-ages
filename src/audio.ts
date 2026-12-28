@@ -340,6 +340,22 @@ export function playEvent(e: GameEvent): void {
       beat('big', 1, 2.35, 0.8, 0.6);
       break;
     case 'bossCalls': duck(0.5, 1.4); horn(D, 0.3, 0.24); horn(D * 1.5, 0.9, 0.24, 0.28, 1.04); beat('big', 0.6, 0); beat('big', 0.7, 0.28); break;
+    // A drum roll that climbs until the blow lands. The Rally answers it.
+    case 'bossAims': duck(0.35, 2.2); roll(2, 0.5); horn(D / 2, 2, 0.24, 0, 1.5, 0.5); break;
+    case 'bossStrikes':
+      duck(0.3, 1);
+      if (e.skill === 'volley') for (let i = 0; i < 9; i++) noise(0.12, 0.12, 2400 + i * 130, i * 0.035, 0.004, 'lowpass', 0.5);
+      if (e.skill === 'stampede') for (let i = 0; i < 8; i++) beat('hoof', 0.4, i * 0.05, 0.8, 0.1);
+      noise(0.7, 0.6, 300); beat('big', 1, 0, 0.7, 0.4); tone(58, 0.6, 0.4, 'sine', 0, 0.5);
+      break;
+    case 'bossBroken': duck(0.2, 1.4); noise(0.09, 0.4, 3200); beat('big', 0.8, 0, 1.2, 0.3); [2, 2.52, 3, 4].forEach((n, i) => horn(D * n, i === 3 ? 0.9 : 0.16, 0.13, i * 0.09)); bell(D * 2, 2, 0.16, 0.27); break;
+    case 'union': duck(0.25, 2.4); chord([1, 1.26, 1.5, 2, 2.52, 3, 4].map((n) => D * 2 * n), 0.12, 0.08, 1.6, 0, 0.5); bell(D * 2, 3, 0.18, 0.5); choir([D, D * 1.5, D * 2], 2.4, 0.05, 0.3); break;
+    case 'glory':
+      if (e.n === 0) { horn(196, 0.3, 0.14, 0, 0.9); horn(147, 0.6, 0.14, 0.22, 0.9); }
+      // The melody climbs with the glory.
+      else [0, 1, 2].forEach((i) => tone(PENTATONIC[(e.n + i) % 5] * (e.n > 4 ? 4 : 2), 0.3, 0.09, 'triangle', 0.35 + i * 0.08));
+      break;
+    case 'risen': limited('risen', 0.2, (soft) => chord([587, 880, 1175], 0.07 * soft, 0.04, 0.4)); break;
     case 'bossRises':
       duck(0.15, 2.6);
       noise(1.5, 0.4, 200, 0, 1.3, 'lowpass', 9, 0.4); horn(D / 2, 1.6, 0.26, 0, 2, 0.5); roll(1.4, 0.5);

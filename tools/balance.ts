@@ -1,8 +1,8 @@
 // Plays a whole campaign with a simple bot and prints how each run ends.
 // It finds broken curves and dead ends. It does not measure fun.
 import { seconds } from '../src/clock.ts';
-import { CROWNS, DECREES, LANDS, TC, TREE, WONDER, type Rarity, type TroopKind } from '../src/sim/data.ts';
-import { Game, inRally, STEP, type March, type Point } from '../src/sim/game.ts';
+import { CROWNS, DECREES, ENEMY, LANDS, TREE, WONDER, type Rarity, type TroopKind } from '../src/sim/data.ts';
+import { Game, inRally, inZone, STEP, type March, type Point } from '../src/sim/game.ts';
 import { bank, buy, canBuy, canStartEra, claimFeats, modsFor, newMeta, nextCost, startEra, type Meta } from '../src/sim/meta.ts';
 
 export type Style = 'balanced' | 'greedy' | 'turtle' | 'novice' | 'passive' | 'rusher';
@@ -15,6 +15,16 @@ function rally(g: Game, targets: Point[]): void {
   if (fight) { g.click(fight); return; }
   const sites = g.map.map((s, i) => ({ at: aim(s), yield: g.workers(i) * g.yieldOf(i, !!g.sites[i].camp) }));
   g.click(sites.reduce((a, b) => a.yield >= b.yield ? a : b).at);
+}
+
+/** Breaks the great attack of the boss, or takes the banners off the red ground. */
+function answerStrike(g: Game): void {
+  const boss = g.enemies.find((e) => ENEMY[e.kind].boss)!;
+  if (g.rally.cooldown === 0 && g.click(boss, true)) return;
+  g.banners.forEach((b, i) => {
+    const zone = g.strike!.zones.find((z) => inZone(b, z));
+    if (zone) g.moveBanner(i, { x: b.x + (b.x < zone.x ? -1 : 1) * zone.r * 1.5, y: b.y + (b.y < zone.y ? -1 : 1) * zone.r });
+  });
 }
 
 /** Trains the troop that the army has the least of, against a mix of five, four and three. */
@@ -38,10 +48,12 @@ function decide(g: Game, style: Style): void {
   const threat = g.enemies.length > 0;
   // One banner for each place in danger. The banners that are left double up.
   const danger = threat ? g.enemies : g.next.eta < 9 && style !== 'novice' ? g.next.groups : [];
-  const places = [...new Set(danger.map((it) => it.target))].map((i) => i < 0 ? { x: TC.x, y: TC.y + 80 } : g.map[i]);
+  const places = [...new Set(danger.map((it) => it.target))].map((i) => i < 0 ? { x: g.town.x, y: g.town.y + 80 } : g.map[i]);
   if (places.length) g.banners.forEach((_, i) => g.moveBanner(i, places[i % places.length]));
   if (g.chest) g.click(g.chest);
-  if (style !== 'novice') rally(g, threat || g.next.eta < 3 ? places : []);
+  if (g.strike && style !== 'novice') answerStrike(g);
+  // For the last battle a good player keeps the Rally to break the attacks of the boss.
+  if (style !== 'novice' && !(g.final && style !== 'rusher')) rally(g, threat || g.next.eta < 3 ? places : []);
 
   // The rusher has a large army and no patience, so it brings each raid as soon as it can.
   if (style === 'rusher' && g.troops.length >= 8 && g.troops.length >= g.next.n * 2 && g.tc.hp > g.tc.maxHp * 0.6) g.callWave();

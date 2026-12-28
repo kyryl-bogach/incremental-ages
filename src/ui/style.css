@@ -14,7 +14,8 @@
 }
 * { box-sizing: border-box; margin: 0; min-width: 0; }
 [hidden] { display: none !important; }
-html, body { height: 100%; overflow: hidden; }
+/* A swipe to the side must not leave the page. The browser reads this on the root. */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { background: #1f4a3a; color: var(--bone); font: 20px/1.15 'Jersey 20', system-ui, sans-serif; user-select: none; -webkit-font-smoothing: none; }
 h1, h2 { font-family: 'Jacquard 24', Georgia, serif; font-weight: 400; line-height: .9; text-wrap: balance; }
 .icon { image-rendering: pixelated; display: block; flex: none; }
@@ -109,6 +110,10 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 #helpers .btn:not(.on) .icon { filter: saturate(0) brightness(.7); }
 .chip { display: flex; align-items: center; gap: 8px; height: 46px; border: 6px solid transparent; border-image: var(--f-panel) 9 fill / 6px; }
 .chip b { font-size: 21px; line-height: 20px; font-weight: 400; white-space: nowrap; }
+/* It burns brighter as it grows. */
+.chip.glory { border-image-source: var(--f-gilt); }
+.chip.glory b { color: var(--gold); }
+.chip.glory .icon { height: 26px; width: auto; }
 .chip.storm { border-image-source: var(--f-blue); }
 .chip.storm .icon { height: 24px; width: auto; }
 .chip.king > div { display: grid; gap: 3px; min-width: 84px; }
@@ -187,6 +192,8 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 #rally:disabled { color: var(--soft); cursor: default; }
 #rally:disabled::after { content: ''; position: absolute; bottom: -3px; left: 0; width: var(--charge); height: 3px; background: var(--gold); }
 #rally.on { color: var(--ink); }
+#rally.breaks { border-image-source: var(--f-ready); color: var(--ink); animation: breaks .32s infinite alternate; }
+@keyframes breaks { from { box-shadow: 0 0 0 0 var(--gold); } to { box-shadow: 0 0 0 8px var(--gold), 0 0 34px 10px rgb(255 216 77 / .6); scale: 1.05; } }
 
 #hint { position: absolute; left: 50%; top: 98px; translate: -50% 0; border-image-source: var(--f-paper); color: var(--ink); font-size: 24px; padding: 2px 10px; text-align: center; width: max-content; max-width: min(980px, 94%); }
 .pointed { animation: point .7s infinite alternate; }
@@ -197,10 +204,16 @@ body:not(.playing) :is(#hud, #map-ui) { opacity: 0; transition: opacity .2s; vis
 body:not(.touch) #hint:not(.flip):has(+ #banner:not([hidden])) { visibility: hidden; }
 #banner.danger { color: #ff7a62; }
 #banner.good, #banner.frenzy { color: var(--gold); }
+#banner.legend { color: #ffd84d; animation-duration: 2.8s; }
+/* The name of a boss gets the whole stage. */
+#banner.title { font-size: 104px; line-height: 96px; top: 17%; color: #ffe9d6; animation: entrance 3s both; }
+@keyframes entrance { 0% { opacity: 0; scale: 2.4; letter-spacing: 12px; } 14% { opacity: 1; scale: .97; letter-spacing: 0; } 20% { scale: 1; } 82% { opacity: 1; } 100% { opacity: 0; letter-spacing: 3px; } }
 @keyframes banner { 0% { opacity: 0; scale: 1.7; } 12% { opacity: 1; scale: .96; } 20% { scale: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
 
 /* On the map */
 .sign { position: absolute; translate: -50% 0; scale: var(--s, 1); transform-origin: 50% 0; width: max-content; min-width: 140px; display: grid; gap: 4px; border: 6px solid transparent; border-image: var(--f-panel) 9 fill / 6px; font-size: 18px; pointer-events: auto; }
+.sign, .marker { transition: opacity .25s; }
+.sign.quiet:not(:hover), .marker.quiet { opacity: .16; }
 .sign .head { display: flex; gap: 7px; align-items: center; }
 .sign .head .icon { height: 24px; width: auto; }
 .sign .head b { display: block; font-size: 21px; line-height: 18px; font-weight: 400; white-space: nowrap; }
@@ -367,10 +380,11 @@ body:not(.touch) #hint:not(.flip):has(+ #banner:not([hidden])) { visibility: hid
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior: none;
+  /* A sideways pan on any control would take the browser to the last page. */
+  touch-action: pan-y;
 
   kbd, .ring-label, #corner #settings { display: none; }
-  button { touch-action: manipulation; }
+  button { touch-action: pan-y; }
   #field, #hud, #screen { position: fixed; inset: var(--top) var(--right) var(--bottom) var(--left); }
   #field { touch-action: none; overflow: hidden; }
   #stage, #stage canvas, #map-ui, #field::after { position: absolute; }
@@ -472,6 +486,7 @@ body:not(.touch) #hint:not(.flip):has(+ #banner:not([hidden])) { visibility: hid
   .idle { scale: var(--s); translate: -50% -50%; min-height: 44px; font-size: 17px; }
   &:has(.idle:not([hidden])) #hint { display: none; }
   #banner { position: fixed; top: calc(var(--top) + var(--strip) + 2px); max-width: calc(100% - 104px); padding: 2px 12px 4px; font: 400 20px/20px 'Jersey 20', sans-serif; text-shadow: none; background: rgb(11 22 28 / .92); animation-name: strip; }
+  #banner.title { top: 24%; justify-content: center; width: 100%; max-width: 100%; padding: 0; background: none; font: 400 58px/54px 'Jacquard 24', serif; text-align: center; animation-name: entrance; text-shadow: 0 3px 0 var(--night), 3px 0 0 var(--night), -3px 0 0 var(--night), 0 -3px 0 var(--night), 0 7px 0 rgb(11 22 28 / .5); }
   #quick { position: fixed; top: calc(var(--top) + var(--strip) + 2px); right: calc(var(--right) + 2px); width: 48px; height: 44px; font-size: 22px; }
   &.playing #toast { top: calc(var(--top) + var(--strip) + 36px); }
   &:has(#screen:not([hidden])) #toast { display: none; }
