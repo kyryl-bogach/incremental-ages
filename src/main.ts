@@ -15,13 +15,14 @@ import { AGES, BOSS_NAME, DECREES, ENEMY, MAP, SKILL_NAME, STAGES, TROOP_KINDS, 
 import type { Feat } from './sim/feats.ts';
 import { Game, STEP, type GameEvent, type March, type Point } from './sim/game.ts';
 import { bank, bankOld, canStartEra, claimFeats, collectAway, firstConquest, isOpen, levelOf, modsFor, newMeta, parseMeta, startEra, type Meta, type Purse } from './sim/meta.ts';
+import { pack, type Save } from './transfer.ts';
 import { $, setText, touch, updateTip } from './ui/dom.ts';
 import { installFrames } from './ui/frames.ts';
 import { fillScreen, isFull, toggleFull } from './ui/fullscreen.ts';
 import { ACTIONS, HELPERS, Hud } from './ui/hud.ts';
 import { createHints, type Progress } from './ui/hints.ts';
 import { buzz, keepAwake, keepOffline } from './ui/phone.ts';
-import { hideScreen, offerReady, showCampaign, showDecrees, showElsewhere, showEra, showFeats, showLandmarks, showPause, showResults, showTitle, showTree, toast, type Outcome } from './ui/screens.ts';
+import { hideScreen, offerReady, showCampaign, showDecrees, showElsewhere, showEra, showFeats, showLandmarks, showMove, showPause, showResults, showTitle, showTree, toast, type Outcome } from './ui/screens.ts';
 
 document.documentElement.lang = LANGUAGE;
 
@@ -376,9 +377,24 @@ function openTitle(): void {
   mode = 'title';
   const run = waiting;
   showTitle(meta, { saved: run && { land: run.game.land, raid: run.game.raid }, away }, {
-    play: travels() ? openCampaign : start, tree: () => openTree(), feats: () => showFeats(meta, openTitle), resume: run && (() => play(run)),
+    play: travels() ? openCampaign : start, tree: () => openTree(), feats: () => showFeats(meta, openTitle), move: openMove, resume: run && (() => play(run)),
   });
   away = 0;
+}
+
+function openMove(): void {
+  showMove(pack({ meta, run: waiting && read(RUN), march: marching && read(MARCH) }), { bring, back: openTitle });
+}
+
+/** Puts the progress of another browser in the place of this one, and starts the page again with it. */
+function bring({ meta: next, run, march }: Save): boolean {
+  write(`${SAVE}.before`, JSON.stringify(meta));
+  if (!write(SAVE, JSON.stringify(next))) return false;
+  for (const [key, text] of [[RUN, run], [MARCH, march]] as const) if (text) write(key, text); else remove(key);
+  // This page still has the old progress and must not save it again.
+  stale = true;
+  location.reload();
+  return true;
 }
 
 /** The map of the lands. `marching` is the land where an army waits, or null. */
@@ -579,12 +595,14 @@ function installMouse(): void {
 }
 if (touch) installTouch();
 else installMouse();
-window.addEventListener('contextmenu', (e) => e.preventDefault());
+/** The box for a code needs the menu and the keys of the browser. */
+const writes = (e: Event) => e.target instanceof HTMLTextAreaElement;
+window.addEventListener('contextmenu', (e) => { if (!writes(e)) e.preventDefault(); });
 // A focused button would take the space bar and Enter during a run.
 document.addEventListener('click', () => { if (mode === 'run') (document.activeElement as HTMLElement | null)?.blur(); });
 
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || writes(e)) return;
   if (e.code === 'KeyM') { toggleMute(); return; }
   if (e.code === 'KeyN') { toggleMusic(); return; }
   if (mode === 'paused') { if (e.code === 'Escape') resume(); return; }

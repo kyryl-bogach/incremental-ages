@@ -9,6 +9,7 @@ import {
 import { Game, inZone, PLACES, STEP, type Enemy } from '../src/sim/game.ts';
 import { FEATS } from '../src/sim/feats.ts';
 import { awayRate, bank, bankOld, buy, canStartEra, claimFeats, collectAway, eraCrowns, firstConquest, isOpen, isUnlocked, modsFor, newMeta, parseMeta, startEra } from '../src/sim/meta.ts';
+import { pack, unpack } from '../src/transfer.ts';
 
 const NO_RECORDS = { bestWave: 0, bestAge: 0 };
 const SITES = LANDS[0].sites, TOWN = LANDS[0].town;
@@ -1100,4 +1101,15 @@ test('two sources of free soldiers add up in any order', () => {
   const people = UNIONS.find((u) => u.id === 'people')!, every = (...them: { apply: (m: ReturnType<typeof baseMods>) => void }[]) => { const m = baseMods(); them.forEach((it) => it.apply(m)); return m.freeSoldierEvery; };
   assert.equal(every(house, people), every(people, house));
   assert.ok(every(house, people) < Math.min(every(house), every(people)));
+});
+
+test('a code moves all the progress, and a damaged code changes nothing', () => {
+  const meta = { ...newMeta(), legacy: 321, runs: 4, conquered: 2, levels: { hearth: 2 } };
+  const g = newGame();
+  run(g, 60);
+  const progress = { meta, run: JSON.stringify({ id: 'a', run: g.save(), elapsed: 9 }), march: null };
+  const code = pack(progress);
+  assert.deepEqual(unpack(code), progress);
+  assert.deepEqual(unpack(` ${code.slice(0, 40)}\n${code.slice(40)} `), progress);
+  for (const bad of ['', 'x', '%', code.slice(0, -9), btoa('null'), btoa('{}'), btoa('{"meta":"{}"}')]) assert.equal(unpack(bad), null);
 });

@@ -32,6 +32,10 @@ When the town falls, spend the Legacy that you earned in a permanent tree, and g
 Hold the phone upright or sideways. You can turn it during a run.
 On Android, Start fills the screen. The pause menu can turn this off.
 On an iPhone, use Share and then Add to Home Screen to hide the browser bars.
+The title offers to install the game, so it opens in full screen.
+
+An installed game on an iPhone starts empty. To move your progress, open How to play and copy your code.
+The code also works between a phone and a computer.
 
 - Tap a site to manage its workers and buildings. Hold a control to read its help.
 - Drag a banner, or tap its number and then the destination.
@@ -75,4 +79,4 @@ If you change the shape of `Game`, change `SAVED_RUN` in `game.ts`, so an old ru
 
 ## Deploy
 
-Each push to `main` runs the checks and then deploys. See [the deployment guide](docs/VPS_DEPLOYMENT.md).
+Each pull request runs the checks. Each push to `main` runs the checks and then deploys. See [the deployment guide](docs/VPS_DEPLOYMENT.md).
