@@ -8,11 +8,13 @@ import { icon } from '../render/sprites.ts';
 import { keeps } from '../store.ts';
 import { emblem, picture } from './art.ts';
 import { $, format, roman, touch } from './dom.ts';
+import { offerInstall } from './install.ts';
 import { buzzes, canBuzz, toggleBuzz } from './phone.ts';
 import { crownCost, hasCrowns, hideScreen, legacyCost, on, screen, show } from './screen.ts';
 
 export { hideScreen };
 export { showCampaign, showEra } from './campaign.ts';
+export { showMove } from './move.ts';
 export { showResults, type Outcome } from './results.ts';
 export { showTree } from './tree.ts';
 
@@ -34,7 +36,7 @@ const HELP = touch ? `
     <li>${icon('wonder', 3)}<span>${t(`<b>Conquista.</b> El jefe llega en el asalto ${LAST_RAID}: véncelo y la tierra es tuya. En la Edad Imperial, la carta <kbd>F</kbd> levanta la Maravilla, y cada fase te da un poder contra él.`, `<b>Conquer.</b> The boss comes with raid ${LAST_RAID}. Defeat him and the land is yours. In the Imperial Age, the card <kbd>F</kbd> raises the Wonder, and each stage gives you a power for that battle.`)}</span></li>
   </ul>`;
 
-export interface TitleActions { play: () => void; tree: () => void; feats: () => void; resume: (() => void) | null }
+export interface TitleActions { play: () => void; tree: () => void; feats: () => void; move: () => void; resume: (() => void) | null }
 
 /** `saved` is the run that waits, or null. `away` is the Legacy that the lands paid while the page was closed. */
 export function showTitle(meta: Meta, { saved, away }: { saved: { land: number; raid: number } | null; away: number }, go: TitleActions): void {
@@ -52,7 +54,8 @@ export function showTitle(meta: Meta, { saved, away }: { saved: { land: number; 
         <button class="btn big" data-go="feats">${t('Hazañas', 'Feats')} ${meta.feats.length}/${FEATS.length}</button>
         <button class="btn big" data-go="help">${t('Cómo se juega', 'How to play')}</button>
         <button class="btn big" data-go="language" lang="${LANGUAGE === 'es' ? 'en' : 'es'}">${LANGUAGE === 'es' ? 'English' : 'Español'}</button></div>
-      ${HELP}
+      <div class="install" hidden></div>
+      ${HELP.replace('</ul>', `<li><button class="btn" data-go="move">${t('Copiar o traer mi progreso', 'Copy or bring my progress')}</button></li></ul>`)}
       ${meta.runs && !travels ? `<p class="record">${t(
         `Tu récord es el asalto ${meta.best[0]}, en ${meta.runs} ${meta.runs === 1 ? 'partida' : 'partidas'}.`,
         `Best raid: ${meta.best[0]} in ${meta.runs} ${meta.runs === 1 ? 'run' : 'runs'}.`,
@@ -63,6 +66,8 @@ export function showTitle(meta: Meta, { saved, away }: { saved: { land: number; 
   if (go.resume) on(el, 'resume', go.resume);
   on(el, 'tree', go.tree);
   on(el, 'feats', go.feats);
+  on(el, 'move', go.move);
+  offerInstall($('.install', el), meta.runs > 0 || saved !== null, go.move);
   on(el, 'language', switchLanguage);
   on(el, 'help', () => { const h = $('.help', el); h.hidden = !h.hidden; h.scrollIntoView({ block: 'nearest' }); });
 }

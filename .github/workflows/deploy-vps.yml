@@ -3,13 +3,15 @@ name: Deploy to VPS
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: incremental-ages-production
+  # The checks of a pull request must not take the place of a deploy that waits.
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'incremental-ages-production' }}
   cancel-in-progress: false
 
 jobs:

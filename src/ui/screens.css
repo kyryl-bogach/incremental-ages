@@ -104,6 +104,13 @@ body:not(.touch).playing #toast { top: 152px; }
 .tiles { display: flex; flex-wrap: wrap; gap: 6px; font-size: 20px; line-height: 21px; }
 .tiles span { display: flex; align-items: center; gap: 6px; padding: 3px 8px; background: #e2d0a4; }
 .tiles .icon { max-width: 28px; max-height: 28px; object-fit: contain; }
+.install { display: flex; align-items: center; gap: 8px; font-size: 19px; line-height: 20px; color: var(--soft); }
+.install[hidden] { display: none; }
+.install p { flex: 1; text-wrap: pretty; }
+.install .btn { color: var(--bone); }
+.help li:has(.btn) { display: block; }
+.move textarea { width: 100%; padding: 8px 10px; resize: none; border: 2px solid var(--soft); background: var(--night); color: var(--bone); font: 20px/22px 'Jersey 20', system-ui, sans-serif; user-select: text; -webkit-user-select: text; }
+.move :is([role=status]:empty, [hidden]) { display: none; }
 .touch {
   .lands { gap: 4px; }
   .lands span { font-size: 19px; line-height: 20px; }
