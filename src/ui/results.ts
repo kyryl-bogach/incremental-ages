@@ -53,7 +53,7 @@ function lesson(g: Game): string {
     return t('A la Maravilla le faltaba una sola fase.', 'The Wonder was one stage away.') + price;
   }
   const rams = g.enemies.filter((e) => ENEMY[e.kind].siege && Math.hypot(e.x - TC.x, e.y - TC.y) < 130).length;
-  if (rams > 0) return t(`${rams === 1 ? 'Un ariete echó' : `${rams} arietes echaron`} abajo el castillo. Las flechas no los paran: ponles delante un estandarte con soldados.`, `${rams === 1 ? 'A ram' : `${rams} rams`} broke the castle. Arrows do not stop them, so put a banner with soldiers in their way.`);
+  if (rams > 0) return t(`${rams === 1 ? 'Un ariete echó' : `${rams} arietes echaron`} abajo el castillo. Las tropas que los rodean los frenan: ponles delante un estandarte.`, `${rams === 1 ? 'A ram' : `${rams} rams`} broke the castle. The troops around them hold them back, so put a banner in their way.`);
   const [kind, spare] = TROOP_KINDS.filter((k) => g.unlocked(k)).map((k) => [k, affordable(g, k)] as const).reduce((a, b) => (b[1] > a[1] ? b : a));
   const troops = `${TROOPS[kind].name.toLowerCase()}s`;
   if (spare >= 4) return t(`Quedaron recursos sin gastar para ${spare} ${troops} más.`, `You still had the resources for ${spare} more ${troops}.`);

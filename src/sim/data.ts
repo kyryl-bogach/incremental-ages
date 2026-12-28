@@ -76,7 +76,7 @@ export const LANDS: LandDef[] = [
       near(t('Mijo', 'Millet Field'), 'food', 450, 330), near(t('Saucedal', 'Willows'), 'wood', 830, 330), near(t('Arroyo dorado', 'Golden Brook'), 'gold', 640, 490),
       far(t('Pastos altos', 'High Pasture'), 'food', 215, 140), far(t('Pinar del viento', 'Windy Pines'), 'wood', 1065, 140), far(t('Túmulo antiguo', 'Ancient Barrow'), 'gold', 215, 500),
     ],
-    elites: ['bowrider'], boss: 'khatun', hp: 9, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
+    elites: ['bowrider'], boss: 'khatun', hp: 12, damage: 1.7, cost: 3, legacy: 2.1, horde: 1, pace: 0.85, horses: true, cavalry: 0.5,
   },
   {
     id: 'north', name: t('El Norte', 'The North'), about: t('Nieve, pinos y un mar que nunca trae buenas noticias.', 'Snow, pines, and a sea that never brings good news.'),
@@ -85,7 +85,7 @@ export const LANDS: LandDef[] = [
       near(t('Centeno', 'Rye Field'), 'food', 480, 170), near(t('Abetal', 'Fir Grove'), 'wood', 800, 170), near(t('Vena helada', 'Frozen Vein'), 'gold', 640, 490),
       far(t('Bosque negro', 'Black Forest'), 'wood', 180, 300), far(t('Mina de los enanos', 'Dwarven Mine'), 'gold', 1100, 300), far(t('Valle abrigado', 'Sheltered Vale'), 'food', 960, 500),
     ],
-    elites: ['berserker'], boss: 'jarl', hp: 70, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
+    elites: ['berserker'], boss: 'jarl', hp: 48, damage: 2.9, cost: 9, legacy: 4.4, horde: 1, pace: 1, storms: true, cavalry: 0,
     apply: (m) => { m.foodYield *= 0.5; m.woodYield *= 2; },
   },
   {
@@ -95,7 +95,7 @@ export const LANDS: LandDef[] = [
       near(t('Palmeral', 'Date Palms'), 'food', 500, 445), near(t('Acacias', 'Acacias'), 'wood', 780, 445), near(t('Pozo de oro', 'Gold Pit'), 'gold', 455, 200),
       far(t('Oasis', 'Oasis'), 'food', 205, 130), far(t('Minas del rey', "King's Mines"), 'gold', 1075, 130), far(t('Cedros', 'Cedars'), 'wood', 1075, 490),
     ],
-    elites: ['elephant'], boss: 'sultan', hp: 230, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
+    elites: ['elephant'], boss: 'sultan', hp: 210, damage: 4.3, cost: 24, legacy: 9.5, horde: 1.35, pace: 1, passes: [{ x: 0, y: 310 }, { x: MAP.w, y: 310 }], cavalry: 0.15,
     apply: (m) => { m.goldYield *= 1.5; },
   },
   {
@@ -105,7 +105,7 @@ export const LANDS: LandDef[] = [
       near(t('Campo quemado', 'Burnt Field'), 'food', 825, 385), near(t('Troncos negros', 'Black Trunks'), 'wood', 455, 385), near(t('Ascuas de oro', 'Golden Embers'), 'gold', 640, 495),
       far(t('Granero del Kan', "Khan's Granary"), 'food', 205, 170), far(t('Empalizada', 'Palisade'), 'wood', 1075, 170), far(t('Tesoro de la Horda', 'Hoard of the Horde'), 'gold', 1050, 500),
     ],
-    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 1100, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
+    elites: ['bowrider', 'berserker', 'elephant'], boss: 'greatkhan', hp: 1400, damage: 6.8, cost: 72, legacy: 19, horde: 1.2, pace: 0.95, cavalry: 0.2,
   },
 ];
 
@@ -127,16 +127,16 @@ export interface TroopDef {
   age: number;
 }
 export const TROOPS: Record<TroopKind, TroopDef> = {
-  soldier: { name: t('Soldado', 'Soldier'), ranks: [t('Miliciano', 'Militia'), t('Hombre de armas', 'Man-at-Arms'), t('Espadachín', 'Swordsman'), t('Campeón', 'Champion')], hp: 70, damage: 9, period: 0.75, speed: 92, range: 24, cost: { food: 20, gold: 6 }, costGrowth: 1.1, vsRam: 2, age: 0 },
-  archer: { name: t('Arquero', 'Archer'), ranks: [t('Arquero', 'Archer'), t('Arquero', 'Archer'), t('Ballestero', 'Crossbowman'), t('Arbalestero', 'Arbalester')], hp: 38, damage: 8, period: 0.9, speed: 88, range: 135, cost: { food: 20, wood: 35 }, costGrowth: 1.1, vsRam: 0.4, age: 1 },
-  rider: { name: t('Jinete', 'Rider'), ranks: [t('Jinete', 'Rider'), t('Jinete', 'Rider'), t('Caballero', 'Knight'), t('Paladín', 'Paladin')], hp: 140, damage: 20, period: 0.8, speed: 180, range: 30, cost: { food: 50, gold: 30 }, costGrowth: 1.12, vsRam: 1, age: 2 },
+  soldier: { name: t('Soldado', 'Soldier'), ranks: [t('Miliciano', 'Militia'), t('Hombre de armas', 'Man-at-Arms'), t('Espadachín', 'Swordsman'), t('Campeón', 'Champion')], hp: 70, damage: 9, period: 0.75, speed: 92, range: 24, cost: { food: 20, gold: 6 }, costGrowth: 1.1, vsRam: 3, age: 0 },
+  archer: { name: t('Arquero', 'Archer'), ranks: [t('Arquero', 'Archer'), t('Arquero', 'Archer'), t('Ballestero', 'Crossbowman'), t('Arbalestero', 'Arbalester')], hp: 38, damage: 8, period: 0.9, speed: 88, range: 135, cost: { food: 20, wood: 35 }, costGrowth: 1.1, vsRam: 0.7, age: 1 },
+  rider: { name: t('Jinete', 'Rider'), ranks: [t('Jinete', 'Rider'), t('Jinete', 'Rider'), t('Caballero', 'Knight'), t('Paladín', 'Paladin')], hp: 140, damage: 20, period: 0.8, speed: 180, range: 30, cost: { food: 50, gold: 30 }, costGrowth: 1.12, vsRam: 1.5, age: 2 },
 };
 /** An order for 5 or 10 troops takes at most this part of the stock. */
 export const BATCH = 0.25;
 export const TROOP_KINDS = Object.keys(TROOPS) as TroopKind[];
 export const FIGHTERS: Record<FighterKind, Pick<TroopDef, 'hp' | 'damage' | 'period' | 'speed' | 'range' | 'vsRam'> & { splash?: number }> = {
   ...TROOPS,
-  king: { hp: 700, damage: 48, period: 0.7, speed: 120, range: 30, vsRam: 2, splash: 60 },
+  king: { hp: 700, damage: 48, period: 0.7, speed: 120, range: 30, vsRam: 3, splash: 60 },
 };
 /** Each age multiplies the health and the damage of every troop. */
 export const TROOP_AGE = 1.3;
@@ -148,7 +148,7 @@ export const TOWER = { hp: 130, damage: 7, period: 0.75, range: 155, cost: 50, c
 export type EnemyKind = 'raider' | 'outrider' | 'ram' | 'warlord' | 'bowrider' | 'berserker' | 'elephant' | 'khan' | 'khatun' | 'jarl' | 'sultan' | 'greatkhan';
 export interface EnemyDef {
   hp: number; damage: number; period: number; speed: number; range: number; gold: number;
-  /** Ignores people and breaks buildings. Only soldiers hurt it well. */
+  /** Ignores people and breaks buildings. The troops around it hold it back, and soldiers hurt it best. */
   siege?: true;
   /** Hits every troop this near to its target. */
   splash?: number;
@@ -162,14 +162,14 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   /** Fast and weak. It arrives before the player can move a banner. */
   outrider: { hp: 40, damage: 7, period: 0.8, speed: 125, range: 26, gold: 4 },
   ram: { hp: 230, damage: 34, period: 1.6, speed: 32, range: 34, gold: 12, siege: true },
-  /** Leads every fifth raid. */
+  /** Leads the fifth raid. */
   warlord: { hp: 270, damage: 11, period: 1, speed: 40, range: 30, gold: 40 },
   bowrider: { hp: 44, damage: 7, period: 1.1, speed: 105, range: 125, gold: 6 },
   berserker: { hp: 85, damage: 15, period: 0.6, speed: 92, range: 24, gold: 8 },
   elephant: { hp: 420, damage: 24, period: 1.5, speed: 38, range: 40, gold: 25, splash: 60 },
-  khan: { hp: 3000, damage: 26, period: 1, speed: 34, range: 40, gold: 100, boss: true, splash: 40 },
+  khan: { hp: 5000, damage: 26, period: 1, speed: 34, range: 40, gold: 100, boss: true, splash: 40 },
   khatun: { hp: 1300, damage: 20, period: 0.6, speed: 60, range: 150, gold: 100, boss: true },
-  jarl: { hp: 1900, damage: 40, period: 0.9, speed: 44, range: 40, gold: 100, boss: true, splash: 55 },
+  jarl: { hp: 1700, damage: 40, period: 0.9, speed: 44, range: 40, gold: 100, boss: true, splash: 55 },
   sultan: { hp: 2600, damage: 45, period: 1.4, speed: 30, range: 50, gold: 100, boss: true, splash: 80 },
   greatkhan: { hp: 2200, damage: 40, period: 0.8, speed: 42, range: 44, gold: 100, boss: true, splash: 60, lives: 2 },
 };
@@ -180,11 +180,15 @@ export const BOSS_NAME: Partial<Record<EnemyKind, string>> = {
 /** No single hit takes more than this part of the castle. The player always has time to answer. */
 export const CASTLE_HIT = 0.05;
 /** All the enemies together take at most this part of the castle per second. */
-export const CASTLE_LOSS = 0.15;
+export const CASTLE_LOSS = 0.08;
 /** Each age multiplies the health of the castle. */
 export const CASTLE_AGE = 1.5;
 /** A boss calls its elites each time that it loses this part of its health. */
 export const BOSS_CALLS = [0.7, 0.4];
+/** The battle with a boss gets fiercer: in this time his blows, and the blows that he takes, grow by one more part. It never ends in a draw. */
+export const BOSS_FURY = 30;
+/** Each troop beside a ram takes this part of its speed and of its blows, down to the least. A large army stops it. */
+export const RAM_HOLD = { radius: 48, each: 0.14, least: 0.1 };
 /** Towers and the town center do little to rams. */
 export const ARROW_VS_RAM = 0.3;
 
@@ -192,8 +196,10 @@ export const WAVES = { first: 32, interval: 26, easy: 6, hpGrowth: 1.4, lateGrow
 /** The first raids teach. After them the horde grows faster than a town can, so the player has to finish the Wonder in time. */
 export const waveHp = (n: number) => WAVES.hpGrowth ** (Math.min(n, WAVES.easy) - 1) * WAVES.lateGrowth ** Math.max(0, n - WAVES.easy);
 
-/** A warlord leads every fifth raid. */
-export const isWarlordWave = (n: number) => n % 5 === 0;
+/** The boss leads the last raid of each land. The Crown of the Wonder brings him before. */
+export const LAST_RAID = 10;
+/** A warlord leads every fifth raid, except the last. */
+export const isWarlordWave = (n: number) => n % 5 === 0 && n < LAST_RAID;
 /** The player picks a decree after these raids. */
 export const isDecreeWave = (n: number) => n % 2 === 1;
 
@@ -213,7 +219,7 @@ export interface StageDef { name: string; desc: string; icon: string; /** What t
 export const WONDER = {
   /** The age that lets the player start it. */
   age: 3,
-  cost: { food: 5000, wood: 9000, gold: 5000 }, growth: 2.15,
+  cost: { food: 4500, wood: 8000, gold: 4500 }, growth: 2,
   /** Seconds of work for each stage. */
   time: 14,
   /** The horde answers to the first stages with an extra raid of this size. */
@@ -373,7 +379,7 @@ export const baseMods = (): Mods => ({
 /** What each New Era multiplies. The crowns have to beat it. */
 export const ERA = { hp: 10, damage: 1.6, cost: 4, legacy: 2.2, crowns: 6, more: 2 };
 /** What a cleared raid pays: its number and this. The first time also pays half of its number. The base helps the players who fall early. */
-export const RAID_LEGACY = { base: 2, record: 0.5 };
+export const RAID_LEGACY = { base: 4, record: 0.5 };
 /** Legacy for the conquest of a land. The first time in an era pays double. */
 export const CONQUEST = 60;
 /** The conquered lands pay Legacy while the player is away. */

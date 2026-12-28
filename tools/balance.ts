@@ -5,7 +5,7 @@ import { CROWNS, DECREES, LANDS, TC, TREE, WONDER, type Rarity, type TroopKind }
 import { Game, inRally, STEP, type March, type Point } from '../src/sim/game.ts';
 import { bank, buy, canBuy, canStartEra, claimFeats, modsFor, newMeta, nextCost, startEra, type Meta } from '../src/sim/meta.ts';
 
-export type Style = 'balanced' | 'greedy' | 'turtle' | 'novice' | 'passive';
+export type Style = 'balanced' | 'greedy' | 'turtle' | 'novice' | 'passive' | 'rusher';
 
 function rally(g: Game, targets: Point[]): void {
   if (g.rally.cooldown > 0) return;
@@ -42,6 +42,9 @@ function decide(g: Game, style: Style): void {
   if (places.length) g.banners.forEach((_, i) => g.moveBanner(i, places[i % places.length]));
   if (g.chest) g.click(g.chest);
   if (style !== 'novice') rally(g, threat || g.next.eta < 3 ? places : []);
+
+  // The rusher has a large army and no patience, so it brings each raid as soon as it can.
+  if (style === 'rusher' && g.troops.length >= 8 && g.troops.length >= g.next.n * 2 && g.tc.hp > g.tc.maxHp * 0.6) g.callWave();
 
   // The Wonder comes first when no raid is near. A careful player waits for a calm moment.
   if (g.wonderCost && g.troops.length >= g.next.n * 1.5 && g.enemies.length < 6 && g.tc.hp > g.tc.maxHp * 0.7 && g.buildWonder()) return;
@@ -110,7 +113,7 @@ if (import.meta.main) {
     const bought = spend(meta);
     console.log(
       `${style} ${String(run).padStart(2)}`, `${minutes.toFixed(0)} min`.padStart(7), `${(seconds(g.time) / 60).toFixed(1)}m`.padStart(5), `era ${meta.era}`, LANDS[g.land].id.padEnd(6), `raid ${g.cleared}`.padEnd(8), `age ${g.age}`, `wonder ${g.wonder.stage}`, `vil ${g.villagers.length}`.padEnd(6), `army ${g.troops.length}`.padEnd(8),
-      `+${g.legacy}`.padEnd(6), (g.over ?? 'NO END').padEnd(7), '|', bought.length > 6 ? `${bought.length} upgrades` : bought.join(', '),
+      `+${g.legacy}`.padEnd(6), (g.over ?? 'NO END').padEnd(7), `boss ${Math.round(seconds(g.battle))}s`.padEnd(9), `rams ${g.enemies.filter((e) => e.kind === 'ram').length}`, '|', bought.length > 6 ? `${bought.length} upgrades` : bought.join(', '),
     );
   }
 }

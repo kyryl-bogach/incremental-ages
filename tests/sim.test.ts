@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { perSecond, seconds } from '../src/clock.ts';
 import { BAR, parseBar, PHRASES } from '../src/music.ts';
 import {
-  AGES, baseMods, BOSS_CALLS, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, MAP, STAGES, STORM, TC, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES, WONDER, WONDER_AT,
+  AGES, baseMods, BOSS_CALLS, BOSS_FURY, CARAVAN, CASTLE_AGE, CASTLE_HIT, CASTLE_LOSS, CIVS, CONQUEST, CROWNS, DECREES, ENEMY, ERA, isWarlordWave, LANDS, LAST_RAID, MAP, RAID_LEGACY, RAM_HOLD, STAGES, STORM, TC, TREE, TROOP_AGE, TROOP_KINDS, TROOPS, WAVES, WONDER, WONDER_AT,
   type EnemyKind,
 } from '../src/sim/data.ts';
 import { Game, PLACES, STEP, type Enemy } from '../src/sim/game.ts';
@@ -223,7 +223,7 @@ test('a cleared raid pays Legacy once, and a record pays half of its number more
     assert.equal(g.cleared, 1);
     return g.legacy;
   };
-  assert.deepEqual([play(0), play(5)], [4, 3]);
+  assert.deepEqual([play(0), play(5)], [RAID_LEGACY.base + 2, RAID_LEGACY.base + 1]);
 });
 
 test('the phoenix saves the town once', () => {
@@ -418,14 +418,15 @@ test('two choices at the same time come one after the other', () => {
   assert.equal(g.stopped, false);
 });
 
-test('a warlord leads every fifth raid, and no other raid', () => {
+test('a warlord leads the fifth raid, and the boss leads the last', () => {
   const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 });
-  for (let seen = 0; g.next.n < 22;) {
+  for (let seen = 0; !g.final;) {
     if (g.next.n !== seen) {
       seen = g.next.n;
       const warlords = g.next.groups.reduce((n, it) => n + it.units.warlord, 0);
       assert.equal(warlords > 0, isWarlordWave(seen), `raid ${seen}`);
-      assert.ok(g.next.groups.every((it) => (Object.keys(it.units) as EnemyKind[]).every((kind) => !ENEMY[kind].boss || it.units[kind] === 0)));
+      const bosses = g.next.groups.reduce((n, it) => n + it.units.khan, 0);
+      assert.equal(bosses, seen === LAST_RAID ? 1 : 0, `raid ${seen}`);
     }
     g.callWave();
     if (g.offer) g.chooseDecree(0);
@@ -628,6 +629,61 @@ test('the Crown brings the boss, no raid comes after him, and his fall wins the 
   assert.equal(g.legacy, legacy + CONQUEST);
 });
 
+test('the last raid is the boss, with the Wonder or without it', () => {
+  const g = newGame({ startSoldiers: 10, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 });
+  while (!g.final) { g.callWave(); if (g.offer) g.chooseDecree(0); g.step(); }
+  assert.equal(g.next.n, LAST_RAID);
+  assert.equal(g.wonder.stage, 0);
+  assert.equal(g.enemies.filter((e) => ENEMY[e.kind].boss).length, 1);
+  g.wonder.stage = STAGES.length - 1;
+  g.wonder.left = STEP;
+  g.step();
+  assert.equal(g.enemies.filter((e) => ENEMY[e.kind].boss).length, 1, 'the Crown does not bring a second boss');
+});
+
+test('an open run that already passed the last raid meets the boss next', () => {
+  const g = newGame({ tcHp: 1e9 });
+  g.next.n = LAST_RAID + 4;
+  g.next.eta = 0;
+  g.step();
+  assert.equal(g.final, false);
+  assert.equal(g.next.kind, 'boss');
+});
+
+test('troops around a ram hold it back', () => {
+  const walk = (soldiers: number) => {
+    const g = newGame({ startVillagers: 0, startSoldiers: soldiers, towerDamage: 0, troopDamage: 0 });
+    g.next.eta = 1e9;
+    const ram = invade(g, 'ram', 100, 300);
+    for (const t of g.troops) Object.assign(t, { x: 100, y: 310 });
+    g.step();
+    return ram.x - 100;
+  };
+  const free = walk(0);
+  assert.ok(free > 0);
+  assert.ok(Math.abs(walk(2) / free - (1 - 2 * RAM_HOLD.each)) < 0.01);
+  assert.ok(Math.abs(walk(40) / free - RAM_HOLD.least) < 0.01);
+});
+
+test('nobody keeps a boss at the walls away from the castle', () => {
+  const g = newGame({ startVillagers: 12, startSoldiers: 1, towerDamage: 0, troopDamage: 0, troopHp: 1e9, enemyDamage: 100 });
+  g.next.eta = 1e9;
+  invade(g, 'khan', TC.x + 40, TC.y + 20);
+  for (const it of [...g.villagers, ...g.troops]) Object.assign(it, { x: TC.x + 50, y: TC.y + 20 });
+  run(g, 5);
+  assert.ok(g.tc.hp < g.tc.maxHp * 0.9);
+});
+
+test('the battle with a boss gets fiercer, so it always ends', () => {
+  const g = newGame({ tcHp: 1e9 });
+  g.final = true;
+  const boss = invade(g, 'khan', 100, 100), hit = () => { const { hp } = boss; inside(g).hurtEnemy(boss, 1); return hp - boss.hp; };
+  g.next.eta = 0;
+  assert.ok(Math.abs(hit() - 1) < 1e-6);
+  g.next.eta = -BOSS_FURY;
+  assert.ok(Math.abs(hit() - 2) < 1e-6);
+});
+
 test('a boss calls for help twice, and the Great Khan rises once', () => {
   const g = new Game(baseMods(), NO_RECORDS, 1, 4);
   g.next.eta = 1e9;
@@ -664,7 +720,7 @@ test('each land has six sites that fit on the map, apart from the town and the W
 test('all the raids of the desert enter through its two passes', () => {
   const g = new Game({ ...baseMods(), startSoldiers: 12, troopDamage: 1e9, troopHp: 1e6, tcHp: 1e6 }, NO_RECORDS, 3, 3);
   const { passes } = LANDS[3];
-  while (g.next.n < 14) {
+  while (!g.final) {
     for (const it of g.next.groups) assert.ok(passes!.some((p) => p.x === it.x && p.y === it.y));
     g.callWave();
     if (g.offer) g.chooseDecree(0);
@@ -693,7 +749,7 @@ test('the steppe gives riders one age earlier and cheaper', () => {
 test('no raid is too large for the map or for a phone', () => {
   LANDS.forEach((_, land) => {
     const g = new Game({ ...baseMods(), startSoldiers: 12, troopDamage: 1e12, troopHp: 1e12, tcHp: 1e12 }, NO_RECORDS, 5, land);
-    while (g.next.n < 40) {
+    while (!g.final) {
       const size = g.next.groups.reduce((n, it) => n + Object.values(it.units).reduce((a, b) => a + b, 0), 0);
       assert.ok(size > 0 && size <= WAVES.largest + 20, `${LANDS[land].id}, raid ${g.next.n}: ${size}`);
       g.callWave();

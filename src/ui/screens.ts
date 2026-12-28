@@ -1,6 +1,6 @@
 import './screens.css';
 import { LANGUAGE, switchLanguage, t } from '../language.ts';
-import { AGES, DECREES, LANDS, RARITY } from '../sim/data.ts';
+import { AGES, DECREES, LANDS, LAST_RAID, RARITY } from '../sim/data.ts';
 import { FEATS, type Feat } from '../sim/feats.ts';
 import type { Game } from '../sim/game.ts';
 import type { Meta } from '../sim/meta.ts';
@@ -22,14 +22,14 @@ const HELP = touch ? `
     <li>${icon('camp', 2)}<span>${t('<b>Expándete.</b> Construye campamentos en los yacimientos lejanos. Mantén pulsado un control para ver la ayuda.', '<b>Expand.</b> Build camps at distant sites. Hold a control to see what it does.')}</span></li>
     <li>${icon('soldier', 2)}<span>${t('<b>Defiende.</b> Arrastra el estandarte al círculo rojo o toca su número y luego el destino.', '<b>Defend.</b> Drag a banner to the red circle or tap its number and then the destination.')}</span></li>
     <li>${icon('horn', 2)}<span>${t('<b>Arenga.</b> Toca Arenga y luego el mapa para reforzar a tus tropas y aldeanos. Toca los cofres para abrirlos.', '<b>Rally.</b> Tap Rally, then the map, to boost your troops and villagers. Tap chests to open them.')}</span></li>
-    <li>${icon('wonder', 2)}<span>${t('<b>Conquista.</b> En la Edad Imperial, paga las cuatro fases de la Maravilla. Con la última llega el jefe: véncelo y la tierra es tuya.', '<b>Conquer.</b> In the Imperial Age, pay the four stages of the Wonder. The last one brings the boss. Defeat him and the land is yours.')}</span></li>
+    <li>${icon('wonder', 2)}<span>${t(`<b>Conquista.</b> El jefe llega en el asalto ${LAST_RAID}: véncelo y la tierra es tuya. En la Edad Imperial, la Maravilla te da poderes contra él.`, `<b>Conquer.</b> The boss comes with raid ${LAST_RAID}. Defeat him and the land is yours. In the Imperial Age, the Wonder gives you powers for that battle.`)}</span></li>
   </ul>` : `
   <ul class="help" hidden>
     <li>${icon('villager-food-0', 2)}<span>${t('<b>Recolecta.</b> Crea aldeanos y repártelos con los carteles del mapa o las teclas <kbd>1</kbd> a <kbd>6</kbd>.', '<b>Gather.</b> Train villagers and assign them with the map signs or keys <kbd>1</kbd> to <kbd>6</kbd>.')}</span></li>
     <li>${icon('camp', 2)}<span>${t('<b>Expándete.</b> Lo lejano es más rico, pero necesita campamento y atrae los asaltos.', '<b>Expand.</b> Distant sites are richer, but they need camps and attract more raids.')}</span></li>
     <li>${icon('soldier', 2)}<span>${t('<b>Defiende.</b> Las flechas rojas avisan de quién viene y a dónde. Arrastra los estandartes o pulsa <kbd>G</kbd> y haz clic. El ejército se reparte entre ellos.', '<b>Defend.</b> Red arrows show where enemies will attack. Drag a banner or press <kbd>G</kbd> and click. Your army splits between banners.')}</span></li>
     <li>${icon('horn', 2)}<span>${t('<b>Arenga.</b> Haz clic en el mapa para acelerar la recolección y reforzar a las tropas del círculo. También puedes pulsar <kbd>X</kbd> antes. Haz clic en los cofres para abrirlos.', '<b>Rally.</b> Click the map to boost production and damage inside the circle. You can also press <kbd>X</kbd> first. Click chests to open them.')}</span></li>
-    <li>${icon('wonder', 3)}<span>${t('<b>Conquista.</b> En la Edad Imperial, la carta <kbd>F</kbd> levanta la Maravilla en cuatro fases. Con la última llega el jefe: véncelo y la tierra es tuya.', '<b>Conquer.</b> In the Imperial Age, the card <kbd>F</kbd> raises the Wonder in four stages. The last one brings the boss. Defeat him and the land is yours.')}</span></li>
+    <li>${icon('wonder', 3)}<span>${t(`<b>Conquista.</b> El jefe llega en el asalto ${LAST_RAID}: véncelo y la tierra es tuya. En la Edad Imperial, la carta <kbd>F</kbd> levanta la Maravilla, y cada fase te da un poder contra él.`, `<b>Conquer.</b> The boss comes with raid ${LAST_RAID}. Defeat him and the land is yours. In the Imperial Age, the card <kbd>F</kbd> raises the Wonder, and each stage gives you a power for that battle.`)}</span></li>
   </ul>`;
 
 export interface TitleActions { play: () => void; tree: () => void; feats: () => void; resume: (() => void) | null }

@@ -1,6 +1,6 @@
 import { t } from '../language.ts';
 import { perSecond, seconds } from '../clock.ts';
-import { AGES, BOSS_CALLS, BOSS_NAME, CARAVAN, ENEMY, FORGE, KING, MAP, RALLY, RESOURCES, RESOURCE_NAME, STAGES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, WONDER, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
+import { AGES, BOSS_CALLS, BOSS_NAME, CARAVAN, ENEMY, FORGE, KING, LAST_RAID, MAP, RALLY, RESOURCES, RESOURCE_NAME, STAGES, START_AGE, TC, TOOLS, TROOP_AGE, TROOPS, WAVE_NAME, WONDER, type Cost, type Resource, type TroopKind } from '../sim/data.ts';
 import type { Game } from '../sim/game.ts';
 import { mapOf, type View } from '../render/view.ts';
 import { icon } from '../render/sprites.ts';
@@ -37,8 +37,8 @@ const shortName = (name: string): string => t(name.split(' ')[0], name.split(' o
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
 const TROOP_TIP: Record<TroopKind, string> = {
-  soldier: t('Aguanta en primera línea y hace el doble de daño a los arietes.', 'Holds the front line and deals double damage to rams.'),
-  archer: t('Dispara de lejos y es frágil. Ponlo detrás de los soldados. Contra los arietes apenas sirve.', 'Fragile but deadly at range. Keep archers behind soldiers. They barely scratch rams.'),
+  soldier: t('Aguanta en primera línea, frena a los arietes y les hace el triple de daño.', 'Holds the front line, holds rams back and deals them triple damage.'),
+  archer: t('Dispara de lejos y es frágil. Ponlo detrás de los soldados. Contra los arietes rinde menos.', 'Fragile but deadly at range. Keep archers behind soldiers. They do less to rams.'),
   rider: t('No sigue ningún estandarte: acude solo, y rápido, al punto que esté bajo ataque.', 'Ignores banners and rushes to defend any site under attack.'),
 };
 
@@ -180,8 +180,8 @@ export class Hud {
       <button id="mute" class="btn square" aria-label="${t('Sonido', 'Sound')}"></button>
       <button id="pause" class="btn square" aria-label="${t('Pausa', 'Pause')}">${icon('pause', 2)}</button>`;
     setTip($('#path'), () => (inWonder(g())
-      ? t(`<b>Camino a la conquista</b>Termina las ${STAGES.length} fases de la Maravilla. Entonces llega ${BOSS_NAME[g().place.boss]}. Si cae, la tierra es tuya.`, `<b>Path to the conquest</b>Finish the ${STAGES.length} stages of the Wonder. ${BOSS_NAME[g().place.boss]} comes then. Win that battle and the land is yours.`)
-      : t(`<b>Camino a la conquista</b>Llega a la ${AGES.at(-1)!.name}. Allí puedes levantar la Maravilla.`, `<b>Path to the conquest</b>Reach the ${AGES.at(-1)!.name}. You can raise the Wonder there.`)));
+      ? t(`<b>Camino a la conquista</b>${capital(BOSS_NAME[g().place.boss]!)} llega en el asalto ${LAST_RAID}, o antes si terminas la Maravilla. Cada fase te da un poder contra él. Si cae, la tierra es tuya.`, `<b>Path to the conquest</b>${BOSS_NAME[g().place.boss]} comes with raid ${LAST_RAID}, or before if you finish the Wonder. Each stage gives you a power for that battle. Win it and the land is yours.`)
+      : t(`<b>Camino a la conquista</b>Llega a la ${AGES.at(-1)!.name} y levanta la Maravilla antes del asalto ${LAST_RAID}, porque con él viene ${BOSS_NAME[g().place.boss]}.`, `<b>Path to the conquest</b>Reach the ${AGES.at(-1)!.name} and raise the Wonder before raid ${LAST_RAID}, because ${BOSS_NAME[g().place.boss]!.replace(/^The/, 'the')} comes with it.`)));
     setTip($('.legacy'), () => t('<b>Legado de esta partida</b>Lo cobras al acabar. Cada asalto superado da más que el anterior, y conquistar la tierra da mucho más.', '<b>Legacy this run</b>Collect it when the run ends. Each raid you clear earns more than the last, and a conquest earns much more.'));
     $('#status').innerHTML = `<div id="helpers">${HELPERS.map((h) => `<button class="btn" data-helper="${h.id}" aria-label="${h.name}" hidden>${fit(h.art, 26)}<span>${h.name}</span></button>`).join('')}</div>
       <div class="chip king" hidden>${fit('king', 40)}<div><b></b><div class="bar"><i></i></div></div></div>
@@ -532,7 +532,9 @@ export class Hud {
     this.wave = next;
     this.wasFinal = final;
     this.placement = '';
-    setText($('#wave-title'), touch ? t(`Asalto ${next.n}`, `Raid ${next.n}`) : t(`Asalto ${next.n}. ${WAVE_NAME[next.kind]}`, `Raid ${next.n}. ${WAVE_NAME[next.kind]}`));
+    const last = next.kind === 'boss', boss = capital(BOSS_NAME[g.place.boss]!);
+    setText($('#wave-title'), touch ? (last ? boss : t(`Asalto ${next.n}/${LAST_RAID}`, `Raid ${next.n}/${LAST_RAID}`))
+      : last ? t(`Batalla final. ${boss}`, `Final battle. ${boss}`) : t(`Asalto ${next.n}/${LAST_RAID}. ${WAVE_NAME[next.kind]}`, `Raid ${next.n}/${LAST_RAID}. ${WAVE_NAME[next.kind]}`));
     const compact = touch && next.groups.length > 1;
     const where = [...new Set(next.groups.map(({ target }) => {
       if (target < 0) return compact ? t('Castillo', 'Castle') : t('el castillo', 'the castle');

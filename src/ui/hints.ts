@@ -62,8 +62,8 @@ interface News { id: string; calm?: true; text: string | ((g: Game) => string); 
 const NEWS: News[] = [
   { id: 'boss', text: (g) => t(`Vence a tu rival y la tierra es tuya. Lleva todos los estandartes al castillo.`, `Defeat ${BOSS_NAME[g.place.boss]!.replace(/^The/, 'the')} and the land is yours. Bring every banner to the castle.`), when: (g) => g.final },
   { id: 'ram', text: touch
-      ? t('Un ariete va al castillo. Solo los soldados lo paran.', 'A ram heads for the castle. Only soldiers stop it.')
-      : t('Un ariete va hacia el castillo, y las flechas no lo paran. Lleva allí un estandarte con soldados.', 'A ram heads for the castle, and arrows do not stop it. Bring a banner with soldiers.'),
+      ? t('Un ariete va al castillo. Rodéalo con tropas y no avanzará.', 'A ram heads for the castle. Surround it to hold it.')
+      : t('Un ariete va hacia el castillo. Lleva allí un estandarte: las tropas que lo rodean lo frenan, y los soldados lo rompen.', 'A ram heads for the castle. Bring a banner: the troops around it hold it back, and soldiers break it.'),
     when: (g) => g.enemies.some((e) => ENEMY[e.kind].siege && e.target < 0 && Math.hypot(e.x - TC.x, e.y - TC.y) < 420), done: (g) => g.enemies.every((e) => !ENEMY[e.kind].siege) },
   { id: 'storm', text: touch
       ? t('Ventisca: todos van despacio y el trabajo rinde la mitad.', 'Blizzard: everybody is slow and the work yields half.')
@@ -74,7 +74,7 @@ const NEWS: News[] = [
     target: '[data-act=age]', when: (g) => g.canPay(g.wonderCost), done: (g) => g.wonder.left > 0 || g.wonder.stage > 0 },
   { id: 'wonder', calm: true, text: touch
       ? t('Ahora levanta la Maravilla. Cada fase da un poder.', 'Now raise the Wonder. Each stage gives a power.')
-      : t('Ahora levanta la Maravilla. Cada fase da un poder, y la última trae la batalla por la tierra.', 'Now raise the Wonder. Each stage gives a power, and the last one brings the battle for the land.'),
+      : t('Ahora levanta la Maravilla. Cada fase da un poder para la batalla final, y la última la adelanta.', 'Now raise the Wonder. Each stage gives a power for the final battle, and the last one brings it early.'),
     target: '[data-act=age]', when: (g) => g.age >= WONDER.age, done: (g) => g.wonder.left > 0 || g.wonder.stage > 0 },
   { id: 'king', text: touch
       ? t('El Rey acude donde lances la Arenga.', 'The King goes where you Rally.')

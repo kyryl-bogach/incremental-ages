@@ -7,11 +7,11 @@ An incremental game with a medieval economy. Each site that you work is a site t
 ![Squads defend the desert, and red signs warn of the next raid](docs/screenshots/raid.webp)
 
 Gather food, wood and gold. Advance through four ages. Place your banners before each raid arrives.
-Then build the Wonder of the land and defeat the lord of war who comes to destroy it.
+Raise the Wonder of the land for its powers, and defeat the lord of war who leads the tenth raid.
 When the town falls, spend the Legacy that you earned in a permanent tree, and go further in the next run.
 
 - **Lands.** Five lands with their own map, rules, enemies, Wonder and boss. The steppe rides, the north freezes, and the desert has only two passes.
-- **The Wonder.** Four stages. Each stage gives a power and calls the horde, and the last one brings the boss.
+- **The Wonder.** Four stages. Each stage gives a power and calls the horde, and the last one brings the boss before his time.
 - **The march.** After a conquest, your decrees and your best troops go with you to the next land. The lands that you own send caravans.
 - **New Eras.** Conquer all the lands and start the world again. The crowns buy a king who fights, peoples with their own style, and more.
 - **Decrees.** After every second raid you pick one of three. There are 24, from common to epic.
@@ -52,7 +52,7 @@ pnpm dev
 | Command | Use |
 |---|---|
 | `pnpm test` | Run the tests of the simulation |
-| `pnpm balance [style] [runs]` | Play a campaign with a bot and print each run. The styles are `balanced`, `greedy`, `turtle`, `novice` and `passive` |
+| `pnpm balance [style] [runs]` | Play a campaign with a bot and print each run. The styles are `balanced`, `greedy`, `turtle`, `novice`, `passive` and `rusher` |
 | `pnpm build` | Check the types and build to `dist` |
 
 Add `?seed=5` to the address to repeat the same run.
